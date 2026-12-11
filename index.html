@@ -1,0 +1,2889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HPS Printing Management</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+ :root{
+   --navy:#102A4C;
+   --blue:#123F83;
+   --cyan:#21A9C8;
+   --accent:#0F5FA8;
+   --bg:rgba(255,255,255,0.55);
+   --card:rgba(255,255,255,0.70);
+   --green:#1B6E35;
+   --amber:#A34700;
+   --red:#B3261E;
+   --text:#102A4C;
+   --muted:#4A5F7C;
+   --border:rgba(16,42,76,0.14);
+
+   /* glass surfaces */
+   --glass:linear-gradient(145deg,rgba(255,255,255,0.86),rgba(255,255,255,0.50)),rgba(255,255,255,0.12);
+   --glass-strong:linear-gradient(145deg,rgba(255,255,255,0.95),rgba(255,255,255,0.78)),rgba(255,255,255,0.40);
+   --lite:linear-gradient(145deg,rgba(255,255,255,0.72),rgba(255,255,255,0.42)),rgba(255,255,255,0.10);
+   --hdr:rgba(236,245,255,0.60);
+   --edge:rgba(255,255,255,0.95);
+   --edge-soft:rgba(255,255,255,0.75);
+   --hi:rgba(255,255,255,1);
+   --shadow:0 10px 30px rgba(16,42,76,0.15);
+   --shadow-lite:0 5px 16px rgba(16,42,76,0.10);
+   --field:rgba(255,255,255,0.70);
+   --focus:rgba(18,63,131,0.25);
+   --btn-bg:linear-gradient(135deg,#127896,#123F83);
+   --btn-glow:rgba(18,63,131,0.30);
+   --nav-on:rgba(18,63,131,0.12);
+   --scrim:rgba(16,42,76,0.28);
+   --solid:rgba(255,255,255,0.96);
+ }
+ *{box-sizing:border-box;}
+ html{background:#E8F2FF;}
+ html,body{margin:0;padding:0;height:100%;}
+ body{
+   font-family:'Manrope',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+   background:transparent;
+   color:var(--text);
+   -webkit-tap-highlight-color:transparent;
+   -webkit-font-smoothing:antialiased;
+ }
+ /* soft colour glow behind everything — this is what the glass picks up */
+ body::before{
+   content:'';position:fixed;top:0;right:0;bottom:0;left:0;z-index:-1;pointer-events:none;
+   background:
+     radial-gradient(420px 420px at 0% 12%,rgba(33,169,200,0.42),transparent 70%),
+     radial-gradient(480px 480px at 100% 48%,rgba(138,164,255,0.50),transparent 70%),
+     radial-gradient(380px 380px at 12% 100%,rgba(246,166,200,0.50),transparent 70%),
+     linear-gradient(165deg,#E8F2FF 0%,#D3EAF8 50%,#EBE3FB 100%);
+ }
+ #app{display:flex;flex-direction:column;min-height:100vh;}
+
+ /* ---- Tactile button feedback (press animation on every button) ---- */
+ button{transition:transform 0.08s ease, opacity 0.08s ease;}
+ button:active{transform:scale(0.95);}
+ button:disabled{cursor:default;}
+
+ header#topHeader{
+   background:var(--hdr);
+   color:var(--navy);
+   border-bottom:1px solid var(--edge-soft);
+   -webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+   padding:14px 18px 12px;
+   padding-top:calc(14px + env(safe-area-inset-top,0px));
+   display:flex;align-items:center;justify-content:space-between;
+   position:sticky;top:0;z-index:20;
+ }
+ header#topHeader h1{font-size:17px;margin:0;font-weight:800;letter-spacing:-0.01em;}
+ header#topHeader .sub{font-size:12px;color:var(--muted);margin-top:2px;}
+
+ main#viewContainer{flex:1;padding:16px 14px 112px;max-width:640px;margin:0 auto;width:100%;}
+ .view{display:none;}
+ .view.active{display:block;}
+
+ h2.viewTitle{font-size:26px;margin:6px 4px 16px;color:var(--navy);font-weight:800;letter-spacing:-0.02em;}
+
+ .card{
+   background:var(--glass);
+   border-radius:20px;
+   padding:16px;
+   margin-bottom:14px;
+   box-shadow:var(--shadow-lite),inset 0 1px 0 var(--hi);
+   border:1px solid var(--edge);
+ }
+
+ .metric-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;}
+ .metric-card{
+   background:var(--glass);border-radius:20px;padding:14px 16px;border:1px solid var(--edge);
+   box-shadow:var(--shadow),inset 0 1px 0 var(--hi);
+   -webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+ }
+ .metric-card .sub{font-size:11px;color:var(--muted);margin-top:2px;}
+ .metric-card .label{font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px;}
+ .metric-card .value{font-size:22px;font-weight:800;letter-spacing:-0.02em;color:var(--navy);font-variant-numeric:tabular-nums;}
+ .metric-card.outstanding .value{color:var(--red);}
+ .metric-card.received .value{color:var(--green);}
+ .metric-card.expenses .value{color:var(--amber);}
+ /* the per-type expense breakdown: quieter than the main scorecards, and no blur (smoother scrolling) */
+ #expenseBreakdownGrid .metric-card{
+   background:var(--lite);box-shadow:var(--shadow-lite);border-color:var(--edge-soft);padding:12px 14px;
+   -webkit-backdrop-filter:none;backdrop-filter:none;
+ }
+ #expenseBreakdownGrid .metric-card .value{font-size:18px;}
+
+ .section-label{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.09em;margin:22px 0 10px;padding-left:6px;}
+ .card .section-label{padding-left:0;}
+
+ label{display:block;font-size:13px;font-weight:600;color:#2B4467;margin:12px 0 6px;}
+ label:first-child{margin-top:0;}
+ input[type=text],input[type=number],input[type=date],input[type=month],input[type=password],select,textarea{
+   width:100%;min-height:48px;padding:10px 14px;border-radius:14px;
+   border:1.5px solid var(--border);font-size:16px;font-family:inherit;background:var(--field);color:var(--text);
+   color-scheme:light;
+ }
+ input::placeholder,textarea::placeholder{color:var(--muted);opacity:0.85;}
+ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--focus);}
+ .readonly-field{
+   min-height:48px;display:flex;align-items:center;padding:10px 14px;border-radius:14px;
+   background:var(--field);border:1.5px solid var(--border);font-size:16px;font-weight:700;color:var(--navy);
+ }
+
+ .btn{
+   display:inline-flex;align-items:center;justify-content:center;
+   min-height:48px;width:100%;border:none;border-radius:16px;
+   font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;padding:0 16px;
+ }
+ .btn-primary{background:var(--btn-bg);color:#fff;box-shadow:0 8px 22px var(--btn-glow);}
+ .btn-primary:active{background:linear-gradient(135deg,#0E6580,#0E3269);}
+ .btn-accent{background:linear-gradient(135deg,#55C8DF,#21A9C8);color:#062733;box-shadow:0 6px 18px rgba(33,169,200,0.30);}
+ .btn-outline{background:var(--field);color:var(--blue);border:1.5px solid rgba(18,63,131,0.55);}
+ .btn-danger{background:var(--red);color:#fff;}
+ .btn-danger-outline{background:var(--field);color:var(--red);border:1.5px solid var(--red);}
+ .report-type-btn{font-size:14px;padding:0 8px;}
+ .report-type-btn.active{background:var(--btn-bg);color:#fff;border-color:transparent;}
+ .btn-sm{min-height:40px;font-size:14px;width:auto;padding:0 14px;}
+ .btn-row{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;}
+ .btn-row .btn{flex:1;min-width:120px;}
+ .btn.is-loading{opacity:0.85;pointer-events:none;}
+
+ .spinner{
+   width:20px;height:20px;border-radius:50%;display:inline-block;
+   border:3px solid rgba(255,255,255,0.4);border-top-color:#fff;
+   animation:spin 0.7s linear infinite;
+ }
+ .spinner.spinner-dark{border:3px solid rgba(18,63,131,0.25);border-top-color:var(--blue);}
+ @keyframes spin{to{transform:rotate(360deg);}}
+
+ .autocomplete-wrap{position:relative;}
+ .autocomplete-list{
+   position:absolute;left:0;right:0;top:calc(100% + 4px);
+   background:var(--solid);border:1.5px solid var(--border);border-radius:14px;
+   max-height:180px;overflow-y:auto;z-index:15;box-shadow:var(--shadow);
+   display:none;
+ }
+ .autocomplete-list.show{display:block;}
+ .autocomplete-list div{padding:12px;font-size:15px;border-bottom:1px solid var(--border);}
+ .autocomplete-list div:last-child{border-bottom:none;}
+ .autocomplete-list div:active{background:var(--bg);}
+ .autocomplete-list div.add-new{color:var(--blue);font-weight:700;}
+
+ .inline-row{display:flex;gap:10px;}
+ .order-item-row,.expense-item-row{border:1px solid var(--border);border-radius:16px;padding:12px;margin-bottom:10px;background:rgba(255,255,255,0.50);}
+
+ /* --- Expense entry form --- */
+ .form-hint{font-size:12px;color:var(--muted);margin-bottom:12px;line-height:1.5;}
+ .ei-head{overflow:hidden;margin-bottom:6px;}
+ .ei-title{display:inline-block;line-height:40px;white-space:nowrap;font-size:12px;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;}
+ .ei-remove{float:right;width:96px;height:40px;line-height:40px;padding:0;text-align:right;background:none;border:none;color:var(--red);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+ .ei-foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);font-size:13px;color:var(--muted);}
+ .ei-foot strong{color:var(--navy);font-size:15px;}
+ .expense-totals{display:flex;gap:8px;margin-top:16px;}
+ .et-box{flex:1;background:var(--field);border:1px solid var(--border);border-radius:14px;padding:10px 12px;}
+ .et-label{font-size:11px;color:var(--muted);}
+ .et-value{font-size:16px;font-weight:700;color:var(--navy);margin-top:2px;}
+ .et-box.mat .et-value{color:#0E7490;}
+
+ /* --- After-save totals for the date --- */
+ .expense-saved-summary{
+   background:linear-gradient(145deg,rgba(238,250,241,0.92),rgba(238,250,241,0.60));
+   border:1px solid var(--edge);border-left:4px solid var(--green);border-radius:18px;
+   padding:12px 14px;margin-bottom:14px;box-shadow:var(--shadow-lite);
+ }
+ .es-title{font-size:13px;font-weight:700;color:#204722;margin-bottom:8px;}
+ .es-grid{display:flex;gap:8px;}
+ .es-box{flex:1;background:rgba(255,255,255,0.72);border:1px solid rgba(27,110,53,0.18);border-radius:12px;padding:8px 10px;}
+ .es-box .l{font-size:11px;color:var(--muted);}
+ .es-box .v{font-size:14px;font-weight:700;color:var(--navy);margin-top:1px;}
+ .es-box.mat .v{color:#0E7490;}
+ .es-box.total .v{color:var(--amber);}
+
+ /* --- Expense history: one card per date, like order cards --- */
+ .expense-card{background:var(--lite);border-radius:20px;padding:16px;margin-bottom:12px;border:1px solid var(--edge-soft);box-shadow:var(--shadow-lite);}
+ .ec-date{font-weight:800;color:var(--navy);font-size:15px;}
+ .ec-today{display:inline-block;margin-left:8px;font-size:10px;font-weight:800;color:#fff;background:var(--accent);border-radius:10px;padding:3px 9px;vertical-align:middle;}
+ .ec-meta{font-size:12px;color:var(--muted);margin-top:2px;}
+ .ec-section-head{display:flex;justify-content:space-between;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.07em;margin-top:12px;padding-bottom:4px;border-bottom:1px solid var(--border);}
+ .ec-section-head span:last-child{text-transform:none;letter-spacing:0;}
+ .ec-section-head.mat{color:#0E7490;}
+ .ec-section-head.other{color:var(--muted);}
+ .ec-line{display:grid;grid-template-columns:1.2fr 1fr auto;gap:8px;align-items:baseline;font-size:13px;padding:9px 6px;margin:0 -6px;border-radius:10px;cursor:pointer;}
+ .ec-line:active{background:var(--bg);}
+ .ec-line-name{color:var(--navy);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+ .ec-line-qty{color:var(--muted);font-size:12px;white-space:nowrap;}
+ .ec-line-amt{text-align:right;font-weight:700;color:var(--text);white-space:nowrap;}
+ .ec-footer{display:flex;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:13px;}
+ .ec-footer span:last-child{font-weight:800;color:var(--navy);font-size:15px;}
+
+ /* filter bars whose items should share the row evenly */
+ .filter-bar.stretch select,.filter-bar.stretch input[type=date]{flex:1 1 130px;}
+ .inline-row > div{flex:1;}
+
+ .order-card{
+   background:var(--lite);border-radius:20px;padding:16px;margin-bottom:12px;
+   border:1px solid var(--edge-soft);box-shadow:var(--shadow-lite);cursor:pointer;
+ }
+ .order-card:active{transform:scale(0.99);}
+ .order-card .top-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+ .order-card .order-id{font-weight:800;color:var(--navy);font-size:15px;}
+ .order-card .customer{font-size:14px;font-weight:600;color:var(--text);margin-top:2px;}
+ .order-card .meta{font-size:12px;color:var(--muted);margin-top:4px;}
+ .order-card .amounts{display:flex;justify-content:space-between;margin-top:10px;font-size:13px;}
+ .order-items-preview{margin-top:8px;border-top:1px solid var(--border);padding-top:6px;}
+ .oi-preview-row{display:grid;grid-template-columns:1.3fr 1.1fr auto;gap:8px;font-size:12.5px;padding:3px 0;align-items:baseline;}
+ .oi-preview-cat{color:var(--navy);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+ .oi-preview-qty{color:var(--muted);white-space:nowrap;}
+ .oi-preview-total{text-align:right;font-weight:700;color:var(--text);white-space:nowrap;}
+ .oi-preview-more{font-size:11px;color:var(--muted);margin-top:2px;}
+
+ .filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;}
+ .filter-bar select,.filter-bar input{min-height:44px;background:rgba(255,255,255,0.82);}
+ .filter-bar > *{min-width:0;}
+ .filter-bar select,.filter-bar input[type=date]{flex:0 0 auto;width:auto;min-width:130px;}
+ .filter-bar input[type=text],.filter-bar .autocomplete-wrap{flex:1;min-width:110px;}
+ .filters-label{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;display:flex;align-items:center;gap:4px;}
+
+ .chip-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+ .chip{
+   display:inline-flex;align-items:center;gap:6px;
+   background:var(--field);border:1px solid var(--border);border-radius:20px;
+   padding:6px 8px 6px 12px;font-size:13px;color:var(--navy);font-weight:600;
+ }
+ .chip-remove{
+   background:none;border:none;color:var(--red);font-size:15px;font-weight:700;
+   cursor:pointer;padding:0 2px;line-height:1;min-height:auto;width:auto;
+ }
+
+ /* popups: a floating frosted sheet over a soft dim layer */
+ .modal-overlay{
+   position:fixed;inset:0;background:var(--scrim);
+   display:flex;align-items:flex-end;justify-content:center;z-index:100;
+   padding:0 10px calc(10px + env(safe-area-inset-bottom,0px));
+ }
+ .modal-overlay.hidden{display:none;}
+ .modal-content{
+   background:var(--glass-strong);border:1px solid var(--edge);border-radius:28px;
+   padding:20px 18px 18px;
+   width:100%;max-width:640px;max-height:85vh;overflow-y:auto;
+   box-shadow:var(--shadow);
+   -webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);
+   animation:slideUp 0.18s ease-out;
+ }
+ @keyframes slideUp{from{transform:translateY(30px);opacity:0;}to{transform:translateY(0);opacity:1;}}
+ .modal-content h3{margin:0 0 14px;color:var(--navy);font-size:17px;font-weight:800;}
+
+ .toast{
+   position:fixed;left:16px;right:16px;bottom:calc(98px + env(safe-area-inset-bottom,0px));
+   background:var(--navy);color:#fff;padding:13px 16px;border-radius:16px;
+   font-size:14px;font-weight:600;text-align:center;z-index:200;box-shadow:0 8px 24px rgba(16,42,76,0.30);
+ }
+ .toast.error{background:var(--red);}
+ .toast.success{background:var(--green);}
+ .toast.hidden{display:none;}
+
+ /* floating frosted bottom bar */
+ nav#bottomNav{
+   position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));
+   max-width:620px;margin:0 auto;height:66px;
+   background:var(--glass);border:1px solid var(--edge);border-radius:26px;
+   box-shadow:var(--shadow),inset 0 1px 0 var(--hi);
+   -webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+   display:flex;gap:2px;padding:6px;
+   z-index:20;
+ }
+ nav#bottomNav button{
+   flex:1;min-width:0;background:none;border:none;border-radius:20px;color:var(--muted);
+   font-family:inherit;font-size:10px;font-weight:700;padding:0 1px;
+   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+   cursor:pointer;white-space:nowrap;
+ }
+ nav#bottomNav button .icon{display:flex;line-height:1;}
+ nav#bottomNav button .icon svg{width:20px;height:20px;}
+ nav#bottomNav button.active{background:var(--nav-on);color:var(--navy);}
+ nav#bottomNav button.nav-more{display:none;}
+ /* Phones: five daily tabs + "More" (Customers, Reports, Settings). Wider screens show all eight in one row. */
+ @media (max-width:560px){
+   nav#bottomNav button.nav-extra{display:none;}
+   nav#bottomNav button.nav-more{display:flex;}
+ }
+ @media (max-width:359px){ nav#bottomNav button{font-size:9px;} }
+
+ .more-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:6px;}
+ .more-tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 6px;border-radius:18px;border:1px solid var(--edge);background:var(--field);color:var(--navy);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;}
+ .more-tile svg{width:26px;height:26px;}
+
+ /* --- Customers --- */
+ .seg{display:flex;gap:8px;margin-bottom:10px;}
+ .seg button{flex:1 1 0;min-width:0;min-height:40px;border-radius:14px;border:1.5px solid rgba(18,63,131,0.35);background:var(--field);color:var(--blue);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:0 8px;}
+ .seg button.active{background:var(--btn-bg);color:#fff;border-color:transparent;}
+ .cust-summary{font-size:12px;color:var(--muted);margin:2px 6px 10px;}
+ .cust-card{background:var(--lite);border:1px solid var(--edge-soft);border-radius:18px;box-shadow:var(--shadow-lite);padding:14px 16px;margin-bottom:10px;cursor:pointer;}
+ .cust-card:active{transform:scale(0.99);}
+ .cust-main{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
+ .cust-name{min-width:0;font-weight:800;color:var(--navy);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+ .cust-phone{font-weight:700;font-size:13px;color:var(--text);white-space:nowrap;}
+ .cust-phone.none{font-weight:600;color:var(--muted);font-style:italic;}
+ .cust-sub{font-size:12px;color:var(--muted);margin-top:3px;}
+ .cust-meta{font-size:12px;color:var(--muted);margin:-8px 0 8px;}
+ a.btn{text-decoration:none;}
+ .cust-tag{display:inline-block;margin-right:8px;padding:2px 9px;border-radius:999px;background:rgba(15,95,168,0.12);color:var(--accent);font-size:11px;font-weight:700;}
+ .grp-label{font-size:13px;font-weight:600;color:#2B4467;margin:12px 0 6px;}
+ .chk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+ .chk{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:6px 12px;background:var(--field);border:1.5px solid var(--border);border-radius:12px;font-size:14px;font-weight:600;color:var(--navy);cursor:pointer;}
+ .chk input{width:20px;height:20px;min-height:0;flex:none;margin:0;accent-color:var(--blue);}
+ .suggest{margin-top:8px;min-height:40px;padding:0 14px;border-radius:12px;border:1.5px dashed var(--blue);background:transparent;color:var(--blue);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;}
+
+ .empty-state{text-align:center;color:var(--muted);padding:30px 10px;font-size:14px;}
+ .list-item{padding:12px 0;border-bottom:1px solid var(--border);}
+ .list-item:last-child{border-bottom:none;}
+ .list-item .row1{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:700;color:var(--navy);}
+ .list-item .row2{font-size:12px;color:var(--muted);margin-top:2px;}
+
+ .settings-list-manager .chip-list{margin-bottom:10px;}
+ .canvas-wrap{position:relative;height:210px;}
+ .hidden-field{display:none !important;}
+
+ /* --- Monthly email card --- */
+ .mr-status{background:var(--field);border:1px solid var(--border);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.7;color:var(--text);}
+ .mr-pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:0.05em;}
+ .mr-pill.on{background:rgba(27,110,53,0.14);color:var(--green);}
+ .mr-pill.off{background:rgba(74,95,124,0.14);color:var(--muted);}
+ .mr-warn{color:var(--amber);font-weight:600;}
+
+ /* --- Price breakdown by category --- */
+ .pb-summary{font-size:12px;color:var(--muted);margin:10px 0 8px;line-height:1.5;}
+ .pb-row{padding:10px 0;border-top:1px solid var(--border);}
+ .pb-main{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:baseline;}
+ .pb-price{font-weight:800;color:var(--navy);font-size:15px;}
+ .pb-pcs{color:var(--muted);font-size:13px;white-space:nowrap;}
+ .pb-rev{font-weight:700;font-size:14px;text-align:right;min-width:84px;white-space:nowrap;}
+ .pb-sub{font-size:12px;color:var(--muted);margin-top:2px;}
+
+ /* browsers without backdrop blur get plain, near-solid surfaces */
+ @supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){
+   header#topHeader,nav#bottomNav,.metric-card,.modal-content{background:var(--solid);}
+ }
+ /* respect the "reduce transparency" accessibility setting */
+ @media (prefers-reduced-transparency:reduce){
+   header#topHeader,nav#bottomNav,.card,.metric-card,.order-card,.expense-card,.modal-content{
+     background:var(--solid);-webkit-backdrop-filter:none;backdrop-filter:none;
+   }
+ }
+ /* --- AI Voice Assistant --- */
+ .voice-fab{
+   position:fixed;right:18px;
+   bottom:calc(66px + 24px + env(safe-area-inset-bottom,0px));
+   width:56px;height:56px;border-radius:50%;
+   background:var(--btn-bg);color:#fff;border:none;
+   display:flex;align-items:center;justify-content:center;
+   box-shadow:0 8px 22px var(--btn-glow);
+   z-index:30;cursor:pointer;
+ }
+ .voice-fab svg{width:26px;height:26px;}
+ .voice-fab.listening{background:linear-gradient(135deg,#E04848,#B3261E);animation:voicePulse 1.3s ease-in-out infinite;}
+ @keyframes voicePulse{
+   0%{box-shadow:0 0 0 0 rgba(179,38,30,0.45);}
+   70%{box-shadow:0 0 0 18px rgba(179,38,30,0);}
+   100%{box-shadow:0 0 0 0 rgba(179,38,30,0);}
+ }
+ .voice-transcript{font-size:13px;color:var(--muted);background:var(--field);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:0 0 14px;font-style:italic;}
+ .voice-summary{font-size:14px;color:var(--navy);background:var(--lite);border:1px solid var(--edge-soft);border-radius:14px;padding:12px 14px;margin:0 0 16px;font-weight:600;line-height:1.5;}
+ .voice-listening-banner{
+   position:fixed;left:16px;right:16px;bottom:calc(98px + env(safe-area-inset-bottom,0px));
+   background:linear-gradient(135deg,#E04848,#B3261E);color:#fff;padding:13px 16px;border-radius:16px;
+   font-size:13.5px;font-weight:700;text-align:center;z-index:200;box-shadow:0 8px 24px rgba(179,38,30,0.35);
+   cursor:pointer;
+ }
+ /* --- Voice chat (conversational modal) --- */
+ .voice-chat-log{max-height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:2px 2px 4px;margin-bottom:10px;}
+ .voice-bubble{max-width:88%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.5;word-wrap:break-word;}
+ .voice-bubble.user{align-self:flex-end;background:var(--btn-bg);color:#fff;border-bottom-right-radius:4px;}
+ .voice-bubble.model{align-self:flex-start;background:var(--field);color:var(--text);border:1px solid var(--border);border-bottom-left-radius:4px;}
+ .voice-bubble.model .voice-summary{margin:0;background:transparent;border:none;padding:0;font-weight:600;}
+ .voice-chat-inputrow{display:flex;gap:8px;align-items:center;}
+ .voice-chat-inputrow input[type=text]{flex:1;margin:0;}
+ .voice-chat-mic{flex:none;width:42px;height:42px;border-radius:50%;border:none;background:var(--btn-bg);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+ .voice-chat-mic svg{width:19px;height:19px;}
+ .voice-chat-mic.listening{background:linear-gradient(135deg,#E04848,#B3261E);animation:voicePulse 1.3s ease-in-out infinite;}
+ .voice-chat-thinking{align-self:flex-start;color:var(--muted);font-size:13px;font-style:italic;padding:4px 4px;}
+
+</style>
+</head>
+<body>
+<div id="app">
+
+ <header id="topHeader">
+   <div>
+     <h1 id="businessNameHeader">HPS</h1>
+     <div class="sub" id="dateSubHeader"></div>
+   </div>
+ </header>
+
+ <main id="viewContainer">
+
+   <!-- ============== DASHBOARD ============== -->
+   <section id="view-dashboard" class="view active">
+     <h2 class="viewTitle">Dashboard</h2>
+
+     <div class="card">
+       <div class="filters-label">&#128269; Filters</div>
+       <div class="filter-bar stretch">
+         <input type="date" id="analyticsDateFrom" title="From date">
+         <input type="date" id="analyticsDateTo" title="To date">
+       </div>
+       <div class="filter-bar">
+         <div class="autocomplete-wrap" style="flex:1;">
+           <input type="text" id="analyticsCustomerFilter" placeholder="All customers">
+           <div class="autocomplete-list" id="analyticsCustomerList"></div>
+         </div>
+         <select id="analyticsMaterialFilter"><option value="">All Materials</option></select>
+       </div>
+       <div style="font-size:11px;color:var(--muted);margin:-2px 0 0;">Customer filter narrows Pieces/Sales only &mdash; Payments Received has no customer link, so it always reflects everyone for the date range.</div>
+     </div>
+
+     <div class="metric-grid">
+       <div class="metric-card"><div class="label">Total Pieces</div><div class="value" id="a-total-pieces">-</div></div>
+       <div class="metric-card"><div class="label">Total Sales</div><div class="value" id="a-total-sales">-</div></div>
+       <div class="metric-card received"><div class="label">Payments Received</div><div class="value" id="a-total-received">-</div></div>
+       <div class="metric-card outstanding"><div class="label">Total Outstanding</div><div class="value" id="a-total-outstanding">-</div></div>
+       <div class="metric-card expenses"><div class="label">Total Expenses</div><div class="value" id="a-total-expenses">-</div></div>
+       <div class="metric-card"><div class="label">Total Customers</div><div class="value" id="a-total-customers">-</div><div class="sub">All time &middot; ignores filters</div></div>
+     </div>
+
+     <div class="section-label">Expense Breakdown</div>
+     <div style="font-size:11px;color:var(--muted);margin:-6px 6px 10px;">How Total Expenses splits by type &mdash; new types added in Settings show up here automatically.</div>
+     <div class="metric-grid" id="expenseBreakdownGrid"></div>
+
+     <div class="section-label">Pieces by Category</div>
+     <div class="card">
+       <div class="canvas-wrap" id="categoryChartWrap"><canvas id="categoryPiecesChart"></canvas></div>
+       <div class="empty-state hidden-field" id="categoryChartEmpty">No orders in this range.</div>
+     </div>
+
+     <div class="section-label">Price Breakdown by Category</div>
+     <div class="card">
+       <div id="priceControls">
+         <label for="priceCategorySelect">Category</label>
+         <select id="priceCategorySelect"></select>
+         <div class="pb-summary" id="priceBreakdownSummary"></div>
+         <div class="canvas-wrap" id="priceChartWrap"><canvas id="priceBreakdownChart"></canvas></div>
+         <div id="priceBreakdownList"></div>
+       </div>
+       <div class="empty-state hidden-field" id="priceChartEmpty">No orders in this range.</div>
+     </div>
+
+     <div class="section-label">Expenses by Type</div>
+     <div class="card">
+       <div class="canvas-wrap" id="expenseTypeChartWrap"><canvas id="expenseTypeChart"></canvas></div>
+       <div class="empty-state hidden-field" id="expenseTypeChartEmpty">No expenses in this range.</div>
+     </div>
+
+     <div class="section-label">Material Cost Breakdown</div>
+     <div class="card">
+       <div class="canvas-wrap" id="materialChartWrap"><canvas id="materialBreakdownChart"></canvas></div>
+       <div class="empty-state hidden-field" id="materialChartEmpty">No material cost expenses in this range.</div>
+     </div>
+   </section>
+
+   <!-- ============== NEW ORDER ============== -->
+   <section id="view-neworder" class="view">
+     <h2 class="viewTitle">New Order</h2>
+     <div class="card">
+       <form id="orderForm">
+         <label for="orderCustomerInput">Customer</label>
+         <div class="autocomplete-wrap">
+           <input type="text" id="orderCustomerInput" placeholder="Type customer name" autocomplete="off">
+           <div class="autocomplete-list" id="customerAutocompleteList"></div>
+         </div>
+
+         <label for="orderDate">Order Date</label>
+         <input type="date" id="orderDate">
+
+         <div class="section-label" style="margin-top:18px;">Items</div>
+         <div id="orderItemsContainer"></div>
+         <div class="btn-row"><button type="button" class="btn btn-outline" id="addOrderItemBtn">+ Add Another Item</button></div>
+
+         <label style="margin-top:18px;">Grand Total</label>
+         <div class="readonly-field" id="orderGrandTotal">0.00</div>
+
+         <div class="btn-row">
+           <button type="submit" class="btn btn-primary" id="saveOrderBtn">Save Order</button>
+         </div>
+       </form>
+     </div>
+   </section>
+
+   <!-- ============== ORDERS LIST ============== -->
+   <section id="view-orders" class="view">
+     <h2 class="viewTitle">Orders</h2>
+     <div class="filters-label">&#128269; Filters</div>
+     <div class="filter-bar stretch">
+       <input type="text" id="ordersSearchInput" placeholder="Search customer..." style="flex:1 1 100%;">
+       <input type="date" id="ordersDateFrom" title="From date">
+       <input type="date" id="ordersDateTo" title="To date">
+     </div>
+     <div id="ordersListContainer"><div class="empty-state">Loading orders...</div></div>
+   </section>
+
+   <!-- ============== PAYMENTS ============== -->
+   <section id="view-payments" class="view">
+     <h2 class="viewTitle">Payments</h2>
+     <div class="card">
+       <form id="paymentForm">
+         <label for="paymentDate">Date</label>
+         <input type="date" id="paymentDate">
+         <label for="paymentAmount">Amount Received</label>
+         <input type="number" id="paymentAmount" min="0.01" step="0.01" placeholder="0.00">
+         <label for="paymentMethod">Payment Method</label>
+         <select id="paymentMethod"></select>
+         <div class="btn-row">
+           <button type="submit" class="btn btn-primary" id="savePaymentBtn">Save Payment</button>
+         </div>
+       </form>
+     </div>
+
+     <div class="section-label">Recent Payments</div>
+     <div class="filters-label">&#128269; Filters</div>
+     <div class="filter-bar stretch">
+       <input type="date" id="paymentsDateFrom" title="From date">
+       <input type="date" id="paymentsDateTo" title="To date">
+     </div>
+     <div class="card" id="paymentsListContainer"><div class="empty-state">Loading payments...</div></div>
+   </section>
+
+   <!-- ============== EXPENSES ============== -->
+   <section id="view-expenses" class="view">
+     <h2 class="viewTitle">Expenses</h2>
+
+     <div class="card">
+       <div class="section-label" style="margin-top:0;">&#10133; Add Expenses</div>
+       <div class="form-hint">Pick a date, then add each expense for that day &mdash; material purchases, rent, electricity, anything.</div>
+       <form id="expenseForm">
+         <label for="expenseDate">Date</label>
+         <input type="date" id="expenseDate">
+
+         <div id="expenseItemsContainer" style="margin-top:14px;"></div>
+         <div class="btn-row" style="margin-top:0;"><button type="button" class="btn btn-outline" id="addExpenseItemBtn">+ Add Another Expense</button></div>
+
+         <div class="expense-totals">
+           <div class="et-box mat"><div class="et-label">Material Total</div><div class="et-value" id="expenseFormMaterialTotal">0</div></div>
+           <div class="et-box"><div class="et-label">Day Total</div><div class="et-value" id="expenseFormDayTotal">0</div></div>
+         </div>
+
+         <div class="btn-row">
+           <button type="submit" class="btn btn-primary" id="saveExpenseBtn">Save Expenses</button>
+         </div>
+       </form>
+     </div>
+
+     <div class="expense-saved-summary hidden-field" id="expenseDaySummary"></div>
+
+     <div class="section-label">&#128197; Expense History</div>
+     <div class="form-hint" style="margin-bottom:10px;">One card per date. Tap any line to edit or delete it.</div>
+     <div class="filters-label">&#128269; Filters</div>
+     <div class="filter-bar stretch">
+       <select id="expensesTypeFilter"><option value="">All Types</option></select>
+     </div>
+     <div class="filter-bar stretch">
+       <input type="date" id="expensesDateFrom" title="From date">
+       <input type="date" id="expensesDateTo" title="To date">
+     </div>
+     <div id="expensesListContainer"><div class="empty-state">Loading expenses...</div></div>
+   </section>
+
+   <!-- ============== CUSTOMERS ============== -->
+   <section id="view-customers" class="view">
+     <h2 class="viewTitle">Customers</h2>
+     <div class="form-hint" style="margin:-6px 4px 12px;">Customers are added automatically when you save an order. Open any customer to add a phone number or other details &mdash; all of it is optional.</div>
+     <div class="btn-row" style="margin:0 0 14px;"><button type="button" class="btn btn-primary" id="addCustomerBtn">+ Add Customer</button></div>
+     <div class="filters-label">&#128269; Find</div>
+     <div class="filter-bar"><input type="text" id="customersSearchInput" placeholder="Search name or phone..." style="flex:1 1 100%;"></div>
+     <div class="filter-bar stretch">
+       <select id="customersTypeFilter" aria-label="Filter by business type"></select>
+       <select id="customersProductFilter" aria-label="Filter by what they order"></select>
+     </div>
+     <div class="seg" id="customersFilterSeg">
+       <button type="button" data-filter="all" class="active">All</button>
+       <button type="button" data-filter="nophone">No phone yet</button>
+       <button type="button" data-filter="phone">Has phone</button>
+     </div>
+     <div class="cust-summary" id="customersSummary"></div>
+     <div id="customersListContainer"><div class="empty-state">Loading customers...</div></div>
+   </section>
+
+   <!-- ============== REPORTS ============== -->
+   <section id="view-reports" class="view">
+     <h2 class="viewTitle">Reports</h2>
+     <div class="card">
+       <div class="section-label" style="margin-top:0;">Production Report</div>
+       <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;">One PDF grouped by customer — pieces produced and amount payable, for whoever pays your father based on production. Detailed lists every order and item; Summary is one row per customer.</div>
+
+       <div class="filters-label">&#128196; Report Type</div>
+       <div class="btn-row" style="margin-bottom:14px;">
+         <button type="button" class="btn btn-outline report-type-btn active" data-report-type="detailed">Detailed</button>
+         <button type="button" class="btn btn-outline report-type-btn" data-report-type="summary">Summary (1-page)</button>
+       </div>
+
+       <div class="filters-label">&#128269; Period</div>
+       <div class="filter-bar stretch">
+         <input type="date" id="reportDateFrom" title="From date">
+         <input type="date" id="reportDateTo" title="To date">
+       </div>
+
+       <div class="metric-grid" id="reportPreviewGrid">
+         <div class="metric-card"><div class="label">Customers</div><div class="value" id="rp-customers">-</div></div>
+         <div class="metric-card"><div class="label">Orders</div><div class="value" id="rp-orders">-</div></div>
+         <div class="metric-card"><div class="label">Total Pieces</div><div class="value" id="rp-pieces">-</div></div>
+         <div class="metric-card outstanding"><div class="label">Amount Payable</div><div class="value" id="rp-amount">-</div></div>
+       </div>
+       <div class="empty-state hidden-field" id="reportEmptyState" style="padding:14px 0;">No orders in this period.</div>
+
+       <div class="btn-row">
+         <button type="button" class="btn btn-primary" id="downloadReportBtn">Download PDF</button>
+         <button type="button" class="btn btn-outline" id="saveReportBtn">Save to Drive</button>
+       </div>
+
+       <label for="reportEmailInput" style="margin-top:18px;">Email This Report</label>
+       <input type="text" id="reportEmailInput" placeholder="recipient@email.com">
+       <div class="btn-row">
+         <button type="button" class="btn btn-accent" id="emailReportBtn">Send Email</button>
+       </div>
+     </div>
+   </section>
+
+   <!-- ============== SETTINGS ============== -->
+   <section id="view-settings" class="view">
+     <h2 class="viewTitle">Settings</h2>
+
+     <div class="card">
+       <div class="section-label" style="margin-top:0;">Business Info</div>
+       <label for="settingsBusinessName">Business Name</label>
+       <input type="text" id="settingsBusinessName">
+       <label for="settingsCurrency">Currency Symbol / Code</label>
+       <input type="text" id="settingsCurrency">
+       <div class="btn-row"><button type="button" class="btn btn-primary" id="saveBusinessSettingsBtn">Save Business Info</button></div>
+     </div>
+
+     <div class="card">
+       <div class="section-label" style="margin-top:0;">Invite Users</div>
+       <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Add someone's name and email — they'll get a short welcome email with their own link to the app. Remove them to revoke that link.</div>
+       <div id="usersList"><div class="empty-state" style="padding:10px 0;">No one invited yet.</div></div>
+       <label for="newUserNameInput">Name</label>
+       <input type="text" id="newUserNameInput" placeholder="Their name">
+       <label for="newUserEmailInput">Email</label>
+       <input type="text" id="newUserEmailInput" placeholder="their@email.com">
+       <div class="btn-row"><button type="button" class="btn btn-accent" id="addUserBtn">Add &amp; Send Invite</button></div>
+     </div>
+
+     <div class="card settings-list-manager">
+       <div class="section-label" style="margin-top:0;">Order Categories</div>
+       <div class="chip-list" id="categoriesChipList"></div>
+       <div class="inline-row">
+         <input type="text" id="newCategoryInput" placeholder="New category name">
+         <button type="button" class="btn btn-accent btn-sm" id="addCategoryBtn" style="flex:0 0 auto;">Add</button>
+       </div>
+     </div>
+
+     <div class="card settings-list-manager">
+       <div class="section-label" style="margin-top:0;">Expense Types</div>
+       <div class="chip-list" id="expenseTypesChipList"></div>
+       <div class="inline-row">
+         <input type="text" id="newExpenseTypeInput" placeholder="New expense type">
+         <button type="button" class="btn btn-accent btn-sm" id="addExpenseTypeBtn" style="flex:0 0 auto;">Add</button>
+       </div>
+     </div>
+
+     <div class="card settings-list-manager">
+       <div class="section-label" style="margin-top:0;">Material Types</div>
+       <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Each material has a fixed unit (box, roll, kg...) set here once — the price stays open and is entered fresh on every expense.</div>
+       <div class="chip-list" id="materialTypesChipList"></div>
+       <div class="inline-row">
+         <input type="text" id="newMaterialNameInput" placeholder="Material name">
+         <input type="text" id="newMaterialUnitInput" placeholder="Unit (e.g. box, roll, kg)">
+       </div>
+       <div class="btn-row"><button type="button" class="btn btn-accent btn-sm" id="addMaterialTypeBtn" style="flex:0 0 auto;">Add</button></div>
+     </div>
+
+     <div class="card settings-list-manager">
+       <div class="section-label" style="margin-top:0;">Payment Methods</div>
+       <div class="chip-list" id="paymentMethodsChipList"></div>
+       <div class="inline-row">
+         <input type="text" id="newPaymentMethodInput" placeholder="New payment method">
+         <button type="button" class="btn btn-accent btn-sm" id="addPaymentMethodBtn" style="flex:0 0 auto;">Add</button>
+       </div>
+     </div>
+
+     <div class="card">
+       <div class="section-label" style="margin-top:0;">Monthly Email Report</div>
+       <div class="form-hint">Every month, everyone on the invited-users list above gets last month's totals by email &mdash; Revenue, Labor, Material, Electricity, Other and Profit, plus a year-to-date row.</div>
+       <div class="mr-status" id="monthlyReportStatus">Loading...</div>
+       <div class="btn-row"><button type="button" class="btn btn-primary" id="monthlyReportToggleBtn">Turn On</button></div>
+
+       <div class="section-label">Send a test</div>
+       <div class="form-hint">See the real email before relying on the timer. It goes only to the address you type.</div>
+       <label for="monthlyTestMonth">Month</label>
+       <input type="month" id="monthlyTestMonth">
+       <label for="monthlyTestEmail">Send test to</label>
+       <input type="text" id="monthlyTestEmail" placeholder="you@email.com">
+       <div class="btn-row"><button type="button" class="btn btn-accent" id="monthlyTestBtn">Send Test Email</button></div>
+     </div>
+
+     <div class="card">
+       <div class="section-label" style="margin-top:0;">Export Data</div>
+       <div class="btn-row">
+         <button type="button" class="btn btn-outline btn-sm" id="exportOrdersBtn">Orders CSV</button>
+         <button type="button" class="btn btn-outline btn-sm" id="exportExpensesBtn">Expenses CSV</button>
+         <button type="button" class="btn btn-outline btn-sm" id="exportPaymentsBtn">Payments CSV</button>
+       </div>
+     </div>
+   </section>
+
+ </main>
+
+ <nav id="bottomNav">
+   <button data-view="dashboard" class="active"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="2.2"></rect><rect x="13.5" y="3" width="7.5" height="7.5" rx="2.2"></rect><rect x="3" y="13.5" width="7.5" height="7.5" rx="2.2"></rect><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2.2"></rect></svg></span>Dashboard</button>
+   <button data-view="neworder"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg></span>New Order</button>
+   <button data-view="orders"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="3"></rect><path d="M9 4h6v3H9z"></path><path d="M9 12h6M9 16h4"></path></svg></span>Orders</button>
+   <button data-view="payments"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6.5 12h.01M17.5 12h.01"></path></svg></span>Payments</button>
+   <button data-view="expenses"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a3 3 0 0 1 3-3h12v3"></path><rect x="3" y="8" width="18" height="12" rx="3"></rect><circle cx="16.5" cy="14" r="1.2"></circle></svg></span>Expenses</button>
+   <button data-view="customers" class="nav-extra"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"></circle><path d="M3.5 19c0-3 2.4-5 5.5-5s5.5 2 5.5 5"></path><circle cx="17" cy="9" r="2.4"></circle><path d="M16 14.2c2.7.1 4.5 1.9 4.5 4.8"></path></svg></span>Customers</button>
+   <button data-view="reports" class="nav-extra"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"></path><path d="M14 3v5h5"></path><path d="M10 13h6M10 17h4"></path></svg></span>Reports</button>
+   <button data-view="settings" class="nav-extra"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path></svg></span>Settings</button>
+   <button type="button" id="navMoreBtn" class="nav-more" aria-haspopup="dialog"><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="18.5" cy="12" r="1.6"></circle></svg></span>More</button>
+ </nav>
+</div>
+
+<button type="button" id="voiceFab" class="voice-fab" title="Voice command / Awaaz se entry karein" aria-label="Voice command">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"></path><path d="M19 11a7 7 0 0 1-14 0"></path><path d="M12 18v3M9 21h6"></path></svg>
+</button>
+
+<div class="modal-overlay hidden" id="modalOverlay">
+ <div class="modal-content" id="modalContent"></div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script>
+(function(){
+ 'use strict';
+
+ // This page is hosted OUTSIDE Apps Script (e.g. GitHub Pages), so it can get real
+ // one-tap microphone access — Apps Script's own iframe sandbox blocks that API.
+ // Paste your deployed web app's /exec URL below (Deploy > Manage deployments > copy
+ // the "Web app" URL). Everything else talks to the backend through this one constant.
+ var API_URL = 'https://script.google.com/macros/s/AKfycbwef5jpjnO1Sv6gSIaEjSioV3LpQMbx1GFV2eanVlBsfMmcSPJ9TY9UfBrm4tBxPQ4UAA/exec';
+
+ // No longer embedded by the server (this isn't served by Apps Script's doGet anymore) —
+ // fetched once from the backend on load instead. See the bootstrap call at the bottom.
+ var BOOT = { settings: null, customers: [], orders: [], orderItems: [], expenses: [], payments: [] };
+
+ /** ---------------- App State ---------------- */
+ var state = {
+   settings: { businessName: 'HPS', currency: 'Rs', categories: [], expenseTypes: [], materialTypes: [], paymentMethods: [] },
+   customers: [],
+   orders: [],
+   orderItems: [],
+   expenses: [],
+   payments: [],
+   selectedCustomer: ''
+ };
+
+ /** ---------------- Small helpers ---------------- */
+ function el(id){ return document.getElementById(id); }
+ function todayIso(){
+   var d = new Date();
+   var m = String(d.getMonth()+1).padStart(2,'0');
+   var day = String(d.getDate()).padStart(2,'0');
+   return d.getFullYear() + '-' + m + '-' + day;
+ }
+ function money(n){
+   n = Number(n) || 0;
+   return state.settings.currency + ' ' + n.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});
+ }
+ function escapeHtml(str){
+   return String(str).replace(/[&<>"']/g, function(c){
+     return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c];
+   });
+ }
+ function debounce(fn, wait){
+   var t;
+   return function(){
+     clearTimeout(t);
+     var args = arguments;
+     t = setTimeout(function(){ fn.apply(null, args); }, wait);
+   };
+ }
+ function showToast(message, type){
+   var t = el('toast');
+   t.textContent = message;
+   t.className = 'toast' + (type ? ' ' + type : '');
+   clearTimeout(t._hideTimer);
+   t._hideTimer = setTimeout(function(){ t.className = 'toast hidden'; }, 3200);
+ }
+
+ /** ---------------- Server call helpers ----------------
+  * Talks to the Apps Script backend over fetch()/doPost() instead of google.script.run,
+  * since that bridge only exists when a page is served FROM Apps Script's own HtmlService —
+  * it doesn't exist on an externally-hosted page like this one.
+  *
+  * Content-Type is deliberately 'text/plain;charset=utf-8', not 'application/json': Apps
+  * Script web apps can't answer a CORS preflight (no doOptions support), and text/plain is
+  * the one body type the browser sends as a "simple request" with no preflight at all. The
+  * backend (doPost in Code.gs) ignores the declared type and JSON.parses the body anyway.
+  */
+ function runServer(fnName, args, onSuccess, onError){
+   fetch(API_URL, {
+     method: 'POST',
+     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+     body: JSON.stringify({ fn: fnName, args: args })
+   })
+     .then(function(res){ return res.json(); })
+     .then(function(result){
+       if(result && result.success === false){
+         showToast(result.message || 'Something went wrong.', 'error');
+         if(onError) onError(result);
+         return;
+       }
+       onSuccess(result ? result.data : undefined);
+     })
+     .catch(function(err){
+       showToast('Connection error: ' + (err && err.message ? err.message : err), 'error');
+       if(onError) onError(err);
+     });
+ }
+ /** Shows a spinner + disables the button for the duration of the call, restoring it after. */
+ function setButtonLoading(btn, isLoading){
+   if(!btn) return;
+   if(isLoading){
+     btn.dataset.originalHtml = btn.innerHTML;
+     var dark = btn.classList.contains('btn-outline') || btn.classList.contains('btn-danger-outline') || btn.classList.contains('btn-accent');
+     btn.innerHTML = '<span class="spinner' + (dark ? ' spinner-dark' : '') + '"></span>';
+     btn.disabled = true;
+     btn.classList.add('is-loading');
+   } else {
+     if(btn.dataset.originalHtml !== undefined) btn.innerHTML = btn.dataset.originalHtml;
+     btn.disabled = false;
+     btn.classList.remove('is-loading');
+   }
+ }
+ function runServerButton(btn, fnName, args, onSuccess){
+   setButtonLoading(btn, true);
+   runServer(fnName, args, function(data){
+     setButtonLoading(btn, false);
+     onSuccess(data);
+   }, function(){
+     setButtonLoading(btn, false);
+   });
+ }
+
+ /** ---------------- Navigation ---------------- */
+ /** Screens that live behind the "More" tab on phones. */
+ var MORE_VIEWS = ['customers', 'reports', 'settings'];
+ function showView(name){
+   document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('active'); });
+   el('view-' + name).classList.add('active');
+   document.querySelectorAll('#bottomNav button[data-view]').forEach(function(b){
+     b.classList.toggle('active', b.getAttribute('data-view') === name);
+   });
+   el('navMoreBtn').classList.toggle('active', MORE_VIEWS.indexOf(name) !== -1);
+   if(name !== 'expenses') expenseSummaryDate = null;
+   if(name === 'dashboard'){ refreshDashboard(); }
+   if(name === 'orders') loadOrders();
+   if(name === 'payments') loadPayments();
+   if(name === 'expenses') loadExpenses();
+   if(name === 'reports') loadReportsView();
+   if(name === 'neworder') prepareOrderForm();
+   if(name === 'settings') renderSettingsView();
+   if(name === 'customers') loadCustomersView();
+ }
+ document.querySelectorAll('#bottomNav button[data-view]').forEach(function(btn){
+   btn.addEventListener('click', function(){ showView(btn.getAttribute('data-view')); });
+ });
+
+ /** ---------------- Modal & Confirm ---------------- */
+ function showModal(html){
+   el('modalContent').innerHTML = html;
+   el('modalOverlay').classList.remove('hidden');
+ }
+ function hideModal(){
+   el('modalOverlay').classList.add('hidden');
+   el('modalContent').innerHTML = '';
+ }
+ el('modalOverlay').addEventListener('click', function(e){
+   if(e.target === el('modalOverlay')) hideModal();
+ });
+ /** Generic "are you sure" confirmation, used before every destructive action. */
+ function confirmAction(message, onConfirm){
+   showModal(
+     '<h3>Please Confirm</h3>' +
+     '<p style="font-size:14px;color:var(--muted);margin:0 0 4px;">' + escapeHtml(message) + '</p>' +
+     '<div class="btn-row">' +
+       '<button type="button" class="btn btn-outline" id="confirmCancelBtn">Cancel</button>' +
+       '<button type="button" class="btn btn-danger" id="confirmYesBtn">Yes, Delete</button>' +
+     '</div>'
+   );
+   el('confirmCancelBtn').addEventListener('click', hideModal);
+   el('confirmYesBtn').addEventListener('click', function(){ hideModal(); onConfirm(); });
+ }
+
+ /** ---------------- Boot ---------------- */
+ function bootstrap(){
+   state.settings = BOOT.settings || state.settings;
+   state.customers = BOOT.customers || [];
+   state.orders = BOOT.orders || [];
+   state.orderItems = BOOT.orderItems || [];
+   state.expenses = BOOT.expenses || [];
+   state.payments = BOOT.payments || [];
+   el('dateSubHeader').textContent = new Date().toDateString();
+   el('businessNameHeader').textContent = state.settings.businessName;
+   renderDashboardFromState();
+ }
+
+ /** ================= DASHBOARD ANALYTICS ================= */
+ function isoFromDate(d){
+   var m = String(d.getMonth()+1).padStart(2,'0');
+   var day = String(d.getDate()).padStart(2,'0');
+   return d.getFullYear() + '-' + m + '-' + day;
+ }
+ function parseIso(str){
+   return str ? new Date(str + 'T00:00:00') : null;
+ }
+ function setAnalyticsDefaultsIfBlank(){
+   if(!el('analyticsDateFrom').value){
+     var now = new Date();
+     el('analyticsDateFrom').value = isoFromDate(new Date(now.getFullYear(), now.getMonth(), 1));
+     el('analyticsDateTo').value = todayIso();
+   }
+ }
+ function populateAnalyticsMaterialFilter(){
+   var matSel = el('analyticsMaterialFilter');
+   var currentValue = matSel.value;
+   matSel.innerHTML = '<option value="">All Materials</option>';
+   state.settings.materialTypes.forEach(function(m){
+     var opt = document.createElement('option'); opt.value = m.name; opt.textContent = m.name;
+     matSel.appendChild(opt);
+   });
+   matSel.value = currentValue;
+ }
+ /** Re-fetches orders + order items + expenses + payments, then renders. Call on nav-to-dashboard and after any mutation. */
+ function refreshDashboard(){
+   runServer('getOrders', undefined, function(orders){
+     state.orders = orders;
+     runServer('getOrderItems', undefined, function(orderItems){
+       state.orderItems = orderItems;
+       runServer('getExpenses', undefined, function(expenses){
+         state.expenses = expenses;
+         runServer('getPayments', undefined, function(payments){
+           state.payments = payments;
+           renderDashboardFromState();
+         });
+       });
+     });
+   });
+ }
+ /**
+  * Unique customers ever: the customer list plus every name on any order, matched ignoring case and
+  * spacing. Deliberately takes no filters — it's the size of the whole customer base.
+  */
+ function countUniqueCustomers(){
+   var seen = {};
+   function add(name){ var k = String(name || '').trim().toLowerCase(); if(k) seen[k] = true; }
+   state.customers.forEach(add);
+   state.orders.forEach(function(o){ add(o.customerName); });
+   return Object.keys(seen).length;
+ }
+ /** The category the Price Breakdown chart is showing, and the filtered data it draws from. */
+ var selectedPriceCategory = '';
+ var priceCtx = { items: [], orders: [] };
+
+ /**
+  * Price Breakdown by Category: for one chosen category, every different piece price that was
+  * charged — with pieces, orders, revenue and which customers paid it. Uses the same date and
+  * customer filters as the rest of the dashboard.
+  */
+ function renderPriceBreakdown(){
+   var items = priceCtx.items, orders = priceCtx.orders;
+   var catPieces = {};
+   items.forEach(function(it){ catPieces[it.category] = (catPieces[it.category] || 0) + it.pieceCount; });
+   var cats = Object.keys(catPieces).sort(function(a, b){ return catPieces[b] - catPieces[a]; });
+   var hasData = cats.length > 0;
+
+   el('priceControls').classList.toggle('hidden-field', !hasData);
+   el('priceChartEmpty').classList.toggle('hidden-field', hasData);
+   if(chartInstances.price){ chartInstances.price.destroy(); delete chartInstances.price; }
+   if(!hasData) return;
+
+   if(cats.indexOf(selectedPriceCategory) === -1) selectedPriceCategory = cats[0];
+   el('priceCategorySelect').innerHTML = cats.map(function(c){
+     return '<option value="' + escapeHtml(c) + '"' + (c === selectedPriceCategory ? ' selected' : '') + '>' + escapeHtml(c) + '</option>';
+   }).join('');
+
+   var customerByOrder = {};
+   orders.forEach(function(o){ customerByOrder[o.orderId] = o.customerName; });
+   var byPrice = {};
+   items.filter(function(it){ return it.category === selectedPriceCategory; }).forEach(function(it){
+     var key = (Math.round(it.piecePrice * 100) / 100).toFixed(2);
+     var g = byPrice[key] || (byPrice[key] = { price: Number(key), pieces: 0, revenue: 0, orderIds: {}, customers: {} });
+     g.pieces += it.pieceCount;
+     g.revenue += it.lineTotal;
+     g.orderIds[it.orderId] = true;
+     g.customers[customerByOrder[it.orderId] || 'Unknown'] = true;
+   });
+   var rows = Object.keys(byPrice).map(function(k){ return byPrice[k]; }).sort(function(a, b){ return b.pieces - a.pieces; });
+
+   var totalPieces = rows.reduce(function(s, r){ return s + r.pieces; }, 0);
+   var totalRevenue = rows.reduce(function(s, r){ return s + r.revenue; }, 0);
+   el('priceBreakdownSummary').textContent = rows.length === 1
+     ? 'All ' + totalPieces.toLocaleString() + ' pieces were charged at ' + money(rows[0].price) + '.'
+     : rows.length + ' different prices \u00B7 ' + totalPieces.toLocaleString() + ' pieces \u00B7 average ' +
+       money(Math.round(totalRevenue / totalPieces * 100) / 100) + ' per piece';
+
+   el('priceBreakdownList').innerHTML = rows.map(function(r){
+     var names = Object.keys(r.customers).sort();
+     var shown = names.slice(0, 4).join(', ') + (names.length > 4 ? ' +' + (names.length - 4) + ' more' : '');
+     var nOrders = Object.keys(r.orderIds).length;
+     return '<div class="pb-row"><div class="pb-main"><span class="pb-price">' + money(r.price) + '</span>' +
+       '<span class="pb-pcs">' + r.pieces.toLocaleString() + ' pcs</span><span class="pb-rev">' + money(r.revenue) + '</span></div>' +
+       '<div class="pb-sub">' + nOrders + ' order' + (nOrders === 1 ? '' : 's') + ' \u00B7 ' + escapeHtml(shown) + '</div></div>';
+   }).join('');
+
+   el('priceChartWrap').style.height = Math.max(110, rows.length * 38 + 56) + 'px';
+   if(!window.Chart) return;
+   chartInstances.price = new Chart(el('priceBreakdownChart'), {
+     type: 'bar',
+     data: { labels: rows.map(function(r){ return money(r.price); }),
+       datasets: [{ data: rows.map(function(r){ return r.pieces; }), backgroundColor: '#21A9C8', borderRadius: 8, barThickness: 22 }] },
+     options: {
+       indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+       plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(ctx){
+         return ctx.parsed.x.toLocaleString() + ' pieces \u00B7 ' + money(rows[ctx.dataIndex].revenue);
+       } } } },
+       scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: 'rgba(16,42,76,0.08)' } }, y: { grid: { display: false } } }
+     }
+   });
+ }
+
+ /** Pure client-side compute + render from whatever is already in state — instant, no network. */
+ function renderDashboardFromState(){
+   setAnalyticsDefaultsIfBlank();
+   populateAnalyticsMaterialFilter();
+
+   var fromDate = parseIso(el('analyticsDateFrom').value);
+   var toDate = parseIso(el('analyticsDateTo').value);
+   var customerFilter = el('analyticsCustomerFilter').value.trim().toLowerCase();
+   var materialFilter = el('analyticsMaterialFilter').value;
+
+   var orders = state.orders.filter(function(o){
+     var d = parseIso(o.orderDate);
+     return d && (!fromDate || d.getTime() >= fromDate.getTime()) && (!toDate || d.getTime() <= toDate.getTime()) &&
+       (!customerFilter || o.customerName.toLowerCase().indexOf(customerFilter) !== -1);
+   });
+   var orderIdsInRange = {};
+   orders.forEach(function(o){ orderIdsInRange[o.orderId] = true; });
+   var itemsInRange = state.orderItems.filter(function(it){ return orderIdsInRange[it.orderId]; });
+
+   var expensesInRange = state.expenses.filter(function(e){
+     var d = parseIso(e.expenseDate);
+     return d && (!fromDate || d.getTime() >= fromDate.getTime()) && (!toDate || d.getTime() <= toDate.getTime());
+   });
+   // Material filter narrows the expense total/by-type figures, but the material
+   // breakdown chart itself always shows every material — filtering it by the same
+   // value would always collapse it to a single slice.
+   var expensesForTotals = materialFilter ? expensesInRange.filter(function(e){ return e.materialType === materialFilter; }) : expensesInRange;
+
+   // Payments have no customer link, so the customer filter above never narrows this —
+   // it's always everyone's payments for the date range.
+   var paymentsInRange = state.payments.filter(function(p){
+     var d = parseIso(p.paymentDate);
+     return d && (!fromDate || d.getTime() >= fromDate.getTime()) && (!toDate || d.getTime() <= toDate.getTime());
+   });
+
+   var totalPieces = itemsInRange.reduce(function(s,it){ return s + it.pieceCount; }, 0);
+   var totalSales = orders.reduce(function(s,o){ return s + o.totalAmount; }, 0);
+   var totalReceived = paymentsInRange.reduce(function(s,p){ return s + p.amount; }, 0);
+   var totalOutstanding = totalSales - totalReceived;
+   var totalExpenses = expensesForTotals.reduce(function(s,e){ return s + e.amount; }, 0);
+
+   el('a-total-pieces').textContent = totalPieces.toLocaleString();
+   el('a-total-sales').textContent = money(totalSales);
+   el('a-total-received').textContent = money(totalReceived);
+   el('a-total-outstanding').textContent = money(totalOutstanding);
+   el('a-total-expenses').textContent = money(totalExpenses);
+   el('a-total-customers').textContent = countUniqueCustomers().toLocaleString();
+
+   var categoryMap = {};
+   itemsInRange.forEach(function(it){ categoryMap[it.category] = (categoryMap[it.category]||0) + it.pieceCount; });
+   var categoryLabels = Object.keys(categoryMap).sort(function(a,b){ return categoryMap[b]-categoryMap[a]; });
+
+   var expenseTypeMap = {};
+   expensesForTotals.forEach(function(e){ expenseTypeMap[e.expenseType] = (expenseTypeMap[e.expenseType]||0) + e.amount; });
+   var expenseTypeLabels = Object.keys(expenseTypeMap).sort(function(a,b){ return expenseTypeMap[b]-expenseTypeMap[a]; });
+
+   // Expense Breakdown KPIs: Material Cost first, then Settings order, then any type that's
+   // in the data but no longer in Settings — so the cards always add up to Total Expenses.
+   var breakdownTypes = [];
+   function addBreakdownType(t){ if(t && breakdownTypes.indexOf(t) === -1) breakdownTypes.push(t); }
+   addBreakdownType('Material Cost');
+   state.settings.expenseTypes.forEach(addBreakdownType);
+   Object.keys(expenseTypeMap).forEach(addBreakdownType);
+   el('expenseBreakdownGrid').innerHTML = breakdownTypes.map(function(t){
+     return '<div class="metric-card expenses"><div class="label">' + escapeHtml(t) + '</div>' +
+       '<div class="value">' + money(expenseTypeMap[t] || 0) + '</div></div>';
+   }).join('');
+
+   var materialMap = {};
+   expensesInRange.filter(function(e){ return e.expenseType === 'Material Cost' && e.materialType; })
+     .forEach(function(e){ materialMap[e.materialType] = (materialMap[e.materialType]||0) + e.amount; });
+   var materialLabels = Object.keys(materialMap).sort(function(a,b){ return materialMap[b]-materialMap[a]; });
+
+   renderDoughnut('categoryPiecesChart', 'categoryChartEmpty', 'categoryChartWrap', 'category',
+     categoryLabels, categoryLabels.map(function(k){ return categoryMap[k]; }));
+   renderDoughnut('expenseTypeChart', 'expenseTypeChartEmpty', 'expenseTypeChartWrap', 'expenseType',
+     expenseTypeLabels, expenseTypeLabels.map(function(k){ return expenseTypeMap[k]; }));
+   renderDoughnut('materialBreakdownChart', 'materialChartEmpty', 'materialChartWrap', 'material',
+     materialLabels, materialLabels.map(function(k){ return materialMap[k]; }));
+
+   priceCtx = { items: itemsInRange, orders: orders };
+   renderPriceBreakdown();
+ }
+
+ el('analyticsDateFrom').addEventListener('change', renderDashboardFromState);
+ el('analyticsDateTo').addEventListener('change', renderDashboardFromState);
+ el('analyticsMaterialFilter').addEventListener('change', renderDashboardFromState);
+ el('priceCategorySelect').addEventListener('change', function(){
+   selectedPriceCategory = el('priceCategorySelect').value;
+   renderPriceBreakdown();
+ });
+
+ // Customer filter: type-to-search dropdown, same pattern as the New Order screen,
+ // but picking or clearing it just re-runs the (instant, client-side) filter.
+ var analyticsCustomerInput = el('analyticsCustomerFilter');
+ var analyticsCustomerList = el('analyticsCustomerList');
+ analyticsCustomerInput.addEventListener('input', function(){
+   var query = analyticsCustomerInput.value.trim().toLowerCase();
+   if(!query){
+     analyticsCustomerList.classList.remove('show'); analyticsCustomerList.innerHTML = '';
+   } else {
+     var matches = state.customers.filter(function(c){ return c.toLowerCase().indexOf(query) !== -1; }).slice(0, 6);
+     if(matches.length === 0){
+       analyticsCustomerList.classList.remove('show'); analyticsCustomerList.innerHTML = '';
+     } else {
+       analyticsCustomerList.innerHTML = matches.map(function(c){ return '<div data-name="' + escapeHtml(c) + '">' + escapeHtml(c) + '</div>'; }).join('');
+       analyticsCustomerList.classList.add('show');
+     }
+   }
+   renderDashboardFromState();
+ });
+ analyticsCustomerList.addEventListener('click', function(e){
+   var name = e.target.getAttribute('data-name');
+   if(name){
+     analyticsCustomerInput.value = name;
+     analyticsCustomerList.classList.remove('show');
+     renderDashboardFromState();
+   }
+ });
+ document.addEventListener('click', function(e){
+   if(!analyticsCustomerInput.contains(e.target) && !analyticsCustomerList.contains(e.target)){
+     analyticsCustomerList.classList.remove('show');
+   }
+ });
+
+ /* Chart.js doughnut — same proven pattern as our other working dashboards:
+    a plain canvas inside a fixed-height, position:relative wrapper. */
+ var CHART_COLORS = ['#21A9C8','#123F83','#ED6C02','#2E7D32','#C62828','#7C5CBF','#0E7490','#B45309','#9D174D','#334155'];
+ var chartInstances = {};
+ if(window.Chart && Chart.defaults && Chart.defaults.font){
+   Chart.defaults.font.family = "'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+   Chart.defaults.font.weight = '600';
+   Chart.defaults.color = '#2B4467';
+ }
+ function renderDoughnut(canvasId, emptyId, wrapId, key, labels, values){
+   var hasData = values.length > 0 && values.some(function(v){ return v > 0; });
+   el(emptyId).classList.toggle('hidden-field', hasData);
+   el(wrapId).classList.toggle('hidden-field', !hasData);
+   if(chartInstances[key]){ chartInstances[key].destroy(); delete chartInstances[key]; }
+   if(!hasData) return;
+   chartInstances[key] = new Chart(el(canvasId), {
+     type: 'doughnut',
+     data: { labels: labels, datasets: [{
+       data: values,
+       backgroundColor: labels.map(function(_, i){ return CHART_COLORS[i % CHART_COLORS.length]; }),
+       borderWidth: 2, borderColor: '#fff', hoverOffset: 6
+     }] },
+     options: {
+       responsive: true, maintainAspectRatio: false, cutout: '55%',
+       plugins: { legend: { display: true, position: 'bottom', labels: { font: { size: 10 }, boxWidth: 12 } } }
+     }
+   });
+ }
+
+ /** ================= NEW ORDER (shared line-item helpers) ================= */
+ var orderItemRowUidCounter = 0;
+
+ function buildCategorySelectOptionsHtml(selectedCategory){
+   var options = state.settings.categories.map(function(c){
+     return '<option value="'+escapeHtml(c)+'"'+(c===selectedCategory?' selected':'')+'>'+escapeHtml(c)+'</option>';
+   }).join('');
+   if(selectedCategory && state.settings.categories.indexOf(selectedCategory) === -1){
+     options = '<option value="'+escapeHtml(selectedCategory)+'" selected>'+escapeHtml(selectedCategory)+'</option>' + options;
+   }
+   options += '<option value="__add_new__">+ Add New Category</option>';
+   return options;
+ }
+ function addCategoryOptionToSelect(selectEl, newValue){
+   var opt = document.createElement('option'); opt.value = newValue; opt.textContent = newValue;
+   selectEl.insertBefore(opt, selectEl.lastElementChild);
+ }
+ function recalcRowTotal(rowEl){
+   var count = Number(rowEl.querySelector('.oi-count').value) || 0;
+   var price = Number(rowEl.querySelector('.oi-price').value) || 0;
+   rowEl.querySelector('.oi-total').textContent = (count*price).toFixed(2);
+ }
+ function recalcContainerGrandTotal(containerId, grandTotalId){
+   var total = 0;
+   el(containerId).querySelectorAll('.order-item-row').forEach(function(rowEl){
+     total += Number(rowEl.querySelector('.oi-total').textContent) || 0;
+   });
+   el(grandTotalId).textContent = total.toFixed(2);
+ }
+ function wireOrderItemRow(rowEl, containerId, grandTotalId){
+   var categorySelect = rowEl.querySelector('.oi-category');
+   categorySelect.setAttribute('data-prev', categorySelect.value);
+   categorySelect.addEventListener('change', function(){
+     if(this.value === '__add_new__'){
+       var prevValue = this.getAttribute('data-prev') || state.settings.categories[0] || '';
+       this.value = prevValue;
+       openAddOptionModal('category', 'New Category', function(newValue){
+         addCategoryOptionToSelect(categorySelect, newValue);
+         categorySelect.value = newValue;
+         categorySelect.setAttribute('data-prev', newValue);
+       });
+     } else {
+       this.setAttribute('data-prev', this.value);
+     }
+   });
+   ['.oi-count','.oi-price'].forEach(function(sel){
+     rowEl.querySelector(sel).addEventListener('input', function(){
+       recalcRowTotal(rowEl);
+       recalcContainerGrandTotal(containerId, grandTotalId);
+     });
+   });
+   rowEl.querySelector('.oi-remove').addEventListener('click', function(){
+     var container = el(containerId);
+     if(container.children.length <= 1){ showToast('An order needs at least one item.', 'error'); return; }
+     rowEl.remove();
+     recalcContainerGrandTotal(containerId, grandTotalId);
+   });
+ }
+ function addOrderItemRow(containerId, grandTotalId, category, pieceCount, piecePrice){
+   var uid = 'oi' + (++orderItemRowUidCounter);
+   var wrapper = document.createElement('div');
+   wrapper.innerHTML =
+     '<div class="order-item-row" data-uid="'+uid+'">' +
+       '<label>Category</label>' +
+       '<select class="oi-category">'+ buildCategorySelectOptionsHtml(category) +'</select>' +
+       '<div class="inline-row">' +
+         '<div><label>Piece Count</label><input type="number" class="oi-count" min="1" step="1" value="'+(pieceCount||'')+'"></div>' +
+         '<div><label>Piece Price</label><input type="number" class="oi-price" min="0" step="0.01" value="'+(piecePrice||'')+'"></div>' +
+       '</div>' +
+       '<label>Line Total</label>' +
+       '<div class="readonly-field oi-total">0.00</div>' +
+       '<button type="button" class="btn btn-danger-outline btn-sm oi-remove" style="margin-top:10px;">Remove Item</button>' +
+     '</div>';
+   var rowEl = wrapper.firstElementChild;
+   el(containerId).appendChild(rowEl);
+   wireOrderItemRow(rowEl, containerId, grandTotalId);
+   recalcRowTotal(rowEl);
+   recalcContainerGrandTotal(containerId, grandTotalId);
+   return rowEl;
+ }
+ function readOrderItemsFromContainer(containerId){
+   var items = [];
+   el(containerId).querySelectorAll('.order-item-row').forEach(function(rowEl){
+     items.push({
+       category: rowEl.querySelector('.oi-category').value,
+       pieceCount: Number(rowEl.querySelector('.oi-count').value) || 0,
+       piecePrice: Number(rowEl.querySelector('.oi-price').value) || 0
+     });
+   });
+   return items;
+ }
+
+ /** ================= NEW ORDER ================= */
+ function prepareOrderForm(){
+   if(!el('orderDate').value) el('orderDate').value = todayIso();
+   el('orderItemsContainer').innerHTML = '';
+   addOrderItemRow('orderItemsContainer', 'orderGrandTotal');
+ }
+ el('addOrderItemBtn').addEventListener('click', function(){
+   addOrderItemRow('orderItemsContainer', 'orderGrandTotal');
+ });
+
+ // Customer autocomplete
+ var customerInput = el('orderCustomerInput');
+ var customerList = el('customerAutocompleteList');
+ customerInput.addEventListener('input', function(){
+   var query = customerInput.value.trim().toLowerCase();
+   state.selectedCustomer = '';
+   if(!query){ customerList.classList.remove('show'); customerList.innerHTML=''; return; }
+   var matches = state.customers.filter(function(c){ return c.toLowerCase().indexOf(query) !== -1; }).slice(0,6);
+   var html = matches.map(function(c){ return '<div data-name="'+ escapeHtml(c) +'">'+ escapeHtml(c) +'</div>'; }).join('');
+   html += '<div class="add-new" data-add="1">+ Add "'+ escapeHtml(customerInput.value.trim()) +'" as new customer</div>';
+   customerList.innerHTML = html;
+   customerList.classList.add('show');
+ });
+ customerList.addEventListener('click', function(e){
+   var target = e.target;
+   if(target.getAttribute('data-add')){
+     var name = customerInput.value.trim();
+     if(!name) return;
+     runServer('createCustomer', name, function(createdName){
+       state.customers.push(createdName);
+       customerInput.value = createdName;
+       state.selectedCustomer = createdName;
+       customerList.classList.remove('show');
+       showToast('Customer added.', 'success');
+     });
+     return;
+   }
+   var name = target.getAttribute('data-name');
+   if(name){
+     customerInput.value = name;
+     state.selectedCustomer = name;
+     customerList.classList.remove('show');
+   }
+ });
+ document.addEventListener('click', function(e){
+   if(!customerInput.contains(e.target) && !customerList.contains(e.target)){
+     customerList.classList.remove('show');
+   }
+ });
+
+ el('orderForm').addEventListener('submit', function(e){
+   e.preventDefault();
+   var payload = {
+     customerName: customerInput.value.trim(),
+     orderDate: el('orderDate').value,
+     items: readOrderItemsFromContainer('orderItemsContainer')
+   };
+   if(!payload.customerName){ showToast('Please enter a customer name.', 'error'); return; }
+   runServerButton(el('saveOrderBtn'), 'createOrder', payload, function(order){
+     showToast('Order ' + order.orderId + ' saved.', 'success');
+     el('orderForm').reset();
+     el('orderDate').value = todayIso();
+     el('orderItemsContainer').innerHTML = '';
+     addOrderItemRow('orderItemsContainer', 'orderGrandTotal');
+     customerInput.value = '';
+     if(state.customers.indexOf(payload.customerName) === -1){ state.customers.push(payload.customerName); }
+     refreshDashboard();
+   });
+ });
+
+ /** ================= ORDERS LIST ================= */
+ function loadOrders(){
+   runServer('getOrders', undefined, function(orders){
+     state.orders = orders;
+     runServer('getOrderItems', undefined, function(orderItems){
+       state.orderItems = orderItems;
+       applyOrdersFilter();
+     });
+   });
+ }
+ function applyOrdersFilter(){
+   var nameFilter = el('ordersSearchInput').value.trim().toLowerCase();
+   var fromDate = parseIso(el('ordersDateFrom').value);
+   var toDate = parseIso(el('ordersDateTo').value);
+
+   var filtered = state.orders.filter(function(o){
+     if(nameFilter && o.customerName.toLowerCase().indexOf(nameFilter) === -1) return false;
+     var d = parseIso(o.orderDate);
+     if(fromDate && (!d || d.getTime() < fromDate.getTime())) return false;
+     if(toDate && (!d || d.getTime() > toDate.getTime())) return false;
+     return true;
+   });
+   renderOrdersList(filtered);
+ }
+ el('ordersSearchInput').addEventListener('input', debounce(applyOrdersFilter, 200));
+ el('ordersDateFrom').addEventListener('change', applyOrdersFilter);
+ el('ordersDateTo').addEventListener('change', applyOrdersFilter);
+
+ function itemsForOrder(orderId){
+   return state.orderItems.filter(function(it){ return it.orderId === orderId; });
+ }
+ function renderOrdersList(orders){
+   var container = el('ordersListContainer');
+   if(!orders || orders.length === 0){
+     container.innerHTML = '<div class="empty-state">No orders found.</div>';
+     return;
+   }
+   container.innerHTML = orders.map(function(o){
+     var items = itemsForOrder(o.orderId);
+     var totalPieces = items.reduce(function(s,it){ return s + it.pieceCount; }, 0);
+     var shown = items.slice(0, 3);
+     var itemsHtml = shown.length === 0
+       ? '<div class="oi-preview-row"><span class="oi-preview-cat" style="color:var(--muted);font-weight:400;">No items</span></div>'
+       : shown.map(function(it){
+           return '<div class="oi-preview-row">' +
+             '<span class="oi-preview-cat">' + escapeHtml(it.category) + '</span>' +
+             '<span class="oi-preview-qty">' + it.pieceCount + ' &times; ' + money(it.piecePrice) + '</span>' +
+             '<span class="oi-preview-total">' + money(it.lineTotal) + '</span>' +
+           '</div>';
+         }).join('');
+     var moreHtml = items.length > 3 ? '<div class="oi-preview-more">+' + (items.length - 3) + ' more item(s)</div>' : '';
+     return '' +
+       '<div class="order-card" data-order-id="' + escapeHtml(o.orderId) + '">' +
+         '<div class="top-row">' +
+           '<div><div class="order-id">' + escapeHtml(o.orderId) + '</div>' +
+           '<div class="customer">' + escapeHtml(o.customerName) + '</div>' +
+           '<div class="meta">' + escapeHtml(o.orderDate) + ' &middot; ' + items.length + ' item(s), ' + totalPieces + ' pcs</div></div>' +
+         '</div>' +
+         '<div class="order-items-preview">' + itemsHtml + moreHtml + '</div>' +
+         '<div class="amounts" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">' +
+           '<span>Grand Total</span>' +
+           '<span style="font-weight:700;color:var(--navy);">' + money(o.totalAmount) + '</span>' +
+         '</div>' +
+       '</div>';
+   }).join('');
+ }
+ // Event delegation: attached once, survives re-renders of #ordersListContainer.
+ el('ordersListContainer').addEventListener('click', function(e){
+   var card = e.target.closest('.order-card');
+   if(card){ openOrderDetailModal(card.getAttribute('data-order-id')); }
+ });
+
+ /** ---- Order detail: full line-item view/edit/delete ---- */
+ function openOrderDetailModal(orderId){
+   var order = state.orders.find(function(o){ return o.orderId === orderId; });
+   if(!order){ showToast('Order not found.', 'error'); return; }
+   var items = itemsForOrder(orderId);
+
+   showModal(
+     '<h3>Order ' + escapeHtml(orderId) + '</h3>' +
+     '<form id="orderEditForm">' +
+       '<label for="editCustomerName">Customer</label>' +
+       '<input type="text" id="editCustomerName" value="' + escapeHtml(order.customerName) + '">' +
+       '<label for="editOrderDate">Order Date</label>' +
+       '<input type="date" id="editOrderDate" value="' + order.orderDate + '">' +
+       '<div class="section-label" style="margin-top:18px;">Items</div>' +
+       '<div id="editOrderItemsContainer"></div>' +
+       '<div class="btn-row"><button type="button" class="btn btn-outline" id="editAddOrderItemBtn">+ Add Another Item</button></div>' +
+       '<label style="margin-top:18px;">Grand Total</label>' +
+       '<div class="readonly-field" id="editOrderGrandTotal">0.00</div>' +
+       '<div class="btn-row">' +
+         '<button type="button" class="btn btn-outline" id="cancelEditBtn">Close</button>' +
+         '<button type="submit" class="btn btn-primary" id="saveEditBtn">Save Changes</button>' +
+       '</div>' +
+     '</form>' +
+     '<button type="button" class="btn btn-danger" id="deleteOrderBtn" style="margin-top:16px;">Delete Order</button>'
+   );
+
+   if(items.length === 0){
+     addOrderItemRow('editOrderItemsContainer', 'editOrderGrandTotal');
+   } else {
+     items.forEach(function(it){
+       addOrderItemRow('editOrderItemsContainer', 'editOrderGrandTotal', it.category, it.pieceCount, it.piecePrice);
+     });
+   }
+   el('editAddOrderItemBtn').addEventListener('click', function(){
+     addOrderItemRow('editOrderItemsContainer', 'editOrderGrandTotal');
+   });
+
+   el('cancelEditBtn').addEventListener('click', hideModal);
+   el('orderEditForm').addEventListener('submit', function(e){
+     e.preventDefault();
+     var payload = {
+       orderId: orderId,
+       customerName: el('editCustomerName').value.trim(),
+       orderDate: el('editOrderDate').value,
+       items: readOrderItemsFromContainer('editOrderItemsContainer')
+     };
+     runServerButton(el('saveEditBtn'), 'updateOrder', payload, function(){
+       showToast('Order updated.', 'success');
+       hideModal();
+       loadOrders();
+       refreshDashboard();
+     });
+   });
+   el('deleteOrderBtn').addEventListener('click', function(){
+     confirmAction('Delete order ' + orderId + '? It will be moved to the Archive sheet (recoverable there), along with its items.', function(){
+       runServer('deleteOrder', orderId, function(){
+         showToast('Order deleted.', 'success');
+         hideModal();
+         loadOrders();
+         refreshDashboard();
+       });
+     });
+   });
+ }
+
+ /** ================= PAYMENTS ================= */
+ function populatePaymentMethodSelect(selectEl, selected){
+   selectEl.innerHTML = '';
+   state.settings.paymentMethods.forEach(function(m){
+     var opt = document.createElement('option'); opt.value = m; opt.textContent = m;
+     if(m === selected) opt.selected = true;
+     selectEl.appendChild(opt);
+   });
+ }
+ function preparePaymentForm(){
+   if(!el('paymentDate').value) el('paymentDate').value = todayIso();
+   populatePaymentMethodSelect(el('paymentMethod'));
+ }
+ el('paymentForm').addEventListener('submit', function(e){
+   e.preventDefault();
+   var payload = {
+     date: el('paymentDate').value,
+     amount: Number(el('paymentAmount').value) || 0,
+     method: el('paymentMethod').value
+   };
+   if(payload.amount <= 0){ showToast('Enter a valid amount.', 'error'); return; }
+   runServerButton(el('savePaymentBtn'), 'createPayment', payload, function(){
+     showToast('Payment saved.', 'success');
+     el('paymentForm').reset();
+     el('paymentDate').value = todayIso();
+     populatePaymentMethodSelect(el('paymentMethod'));
+     loadPayments();
+     refreshDashboard();
+   });
+ });
+
+ function loadPayments(){
+   runServer('getPayments', undefined, function(data){
+     state.payments = data;
+     preparePaymentForm();
+     applyPaymentsFilter();
+   });
+ }
+ function applyPaymentsFilter(){
+   var fromDate = parseIso(el('paymentsDateFrom').value);
+   var toDate = parseIso(el('paymentsDateTo').value);
+   var filtered = state.payments.filter(function(p){
+     var d = parseIso(p.paymentDate);
+     if(fromDate && (!d || d.getTime() < fromDate.getTime())) return false;
+     if(toDate && (!d || d.getTime() > toDate.getTime())) return false;
+     return true;
+   });
+   renderPaymentsList(filtered);
+ }
+ el('paymentsDateFrom').addEventListener('change', applyPaymentsFilter);
+ el('paymentsDateTo').addEventListener('change', applyPaymentsFilter);
+
+ function renderPaymentsList(payments){
+   var container = el('paymentsListContainer');
+   if(!payments || payments.length === 0){
+     container.innerHTML = '<div class="empty-state">No payments found.</div>';
+     return;
+   }
+   container.innerHTML = payments.map(function(p){
+     return '<div class="list-item" data-payment-id="' + escapeHtml(p.paymentId) + '" style="cursor:pointer;">' +
+       '<div class="row1"><span>' + escapeHtml(p.method) + '</span><span>' + money(p.amount) + '</span></div>' +
+       '<div class="row2">' + escapeHtml(p.paymentDate) + '</div></div>';
+   }).join('');
+ }
+ el('paymentsListContainer').addEventListener('click', function(e){
+   var item = e.target.closest('[data-payment-id]');
+   if(item) openPaymentDetailModal(item.getAttribute('data-payment-id'));
+ });
+
+ function openPaymentDetailModal(paymentId){
+   var payment = state.payments.find(function(p){ return p.paymentId === paymentId; });
+   if(!payment){ showToast('Payment not found.', 'error'); return; }
+
+   showModal(
+     '<h3>Payment ' + escapeHtml(paymentId) + '</h3>' +
+     '<form id="paymentEditForm">' +
+       '<label for="editPaymentDate">Date</label>' +
+       '<input type="date" id="editPaymentDate" value="' + payment.paymentDate + '">' +
+       '<label for="editPaymentAmount">Amount</label>' +
+       '<input type="number" id="editPaymentAmount" min="0.01" step="0.01" value="' + payment.amount + '">' +
+       '<label for="editPaymentMethod">Payment Method</label>' +
+       '<select id="editPaymentMethod"></select>' +
+       '<div class="btn-row">' +
+         '<button type="button" class="btn btn-outline" id="cancelPaymentEditBtn">Close</button>' +
+         '<button type="submit" class="btn btn-primary" id="savePaymentEditBtn">Save Changes</button>' +
+       '</div>' +
+     '</form>' +
+     '<button type="button" class="btn btn-danger" id="deletePaymentBtn" style="margin-top:16px;">Delete Payment</button>'
+   );
+   populatePaymentMethodSelect(el('editPaymentMethod'), payment.method);
+
+   el('cancelPaymentEditBtn').addEventListener('click', hideModal);
+   el('paymentEditForm').addEventListener('submit', function(e){
+     e.preventDefault();
+     var payload = {
+       paymentId: paymentId,
+       date: el('editPaymentDate').value,
+       amount: Number(el('editPaymentAmount').value) || 0,
+       method: el('editPaymentMethod').value
+     };
+     runServerButton(el('savePaymentEditBtn'), 'updatePayment', payload, function(){
+       showToast('Payment updated.', 'success');
+       hideModal();
+       loadPayments();
+       refreshDashboard();
+     });
+   });
+   el('deletePaymentBtn').addEventListener('click', function(){
+     confirmAction('Delete this payment? It will be moved to the Archive sheet (recoverable there).', function(){
+       runServer('deletePaymentEntry', paymentId, function(){
+         showToast('Payment deleted.', 'success');
+         hideModal();
+         loadPayments();
+         refreshDashboard();
+       });
+     });
+   });
+ }
+
+ /** ================= EXPENSES ================= */
+ var MATERIAL_COST = 'Material Cost';
+ var expenseSummaryDate = null; // date of the most recent save, for the "after saving" summary card
+
+ /** 'Thu, 24 Sep 2026'-style label for an ISO date (format follows the device's locale). */
+ function friendlyDate(iso){
+   var d = parseIso(iso);
+   if(!d) return iso;
+   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+ }
+
+ function buildExpenseTypeOptionsHtml(selected){
+   return state.settings.expenseTypes.map(function(t){
+     return '<option value="' + escapeHtml(t) + '"' + (t === selected ? ' selected' : '') + '>' + escapeHtml(t) + '</option>';
+   }).join('');
+ }
+ function buildMaterialOptionsHtml(selected){
+   return state.settings.materialTypes.map(function(m){
+     return '<option value="' + escapeHtml(m.name) + '"' + (m.name === selected ? ' selected' : '') + '>' +
+       escapeHtml(m.name) + ' (' + escapeHtml(m.unit) + ')</option>';
+   }).join('');
+ }
+ /** A row's line total: unit price x quantity for Material Cost, the flat amount for everything else. */
+ function expenseRowTotal(rowEl){
+   if(rowEl.querySelector('.ei-type').value === MATERIAL_COST){
+     return (Number(rowEl.querySelector('.ei-unit-price').value) || 0) * (Number(rowEl.querySelector('.ei-qty').value) || 0);
+   }
+   return Number(rowEl.querySelector('.ei-amount').value) || 0;
+ }
+ /** Shows the right fields for the row's type, updates the quantity unit label and the row total. */
+ function syncExpenseRow(rowEl){
+   var isMaterial = rowEl.querySelector('.ei-type').value === MATERIAL_COST;
+   rowEl.querySelector('.ei-material-fields').classList.toggle('hidden-field', !isMaterial);
+   rowEl.querySelector('.ei-simple-fields').classList.toggle('hidden-field', isMaterial);
+   if(isMaterial){
+     var name = rowEl.querySelector('.ei-material').value;
+     var material = state.settings.materialTypes.find(function(m){ return m.name === name; });
+     rowEl.querySelector('.ei-qty-label').textContent = material ? ('Quantity (' + material.unit + ')') : 'Quantity';
+   }
+   rowEl.querySelector('.ei-total').textContent = money(expenseRowTotal(rowEl));
+ }
+ function recalcExpenseFormTotals(){
+   var day = 0, material = 0;
+   el('expenseItemsContainer').querySelectorAll('.expense-item-row').forEach(function(rowEl){
+     var t = expenseRowTotal(rowEl);
+     day += t;
+     if(rowEl.querySelector('.ei-type').value === MATERIAL_COST) material += t;
+   });
+   el('expenseFormDayTotal').textContent = money(day);
+   el('expenseFormMaterialTotal').textContent = money(material);
+ }
+ /** Keeps the row headings sequential ("Expense 1", "Expense 2", ...) after adding or removing rows. */
+ function renumberExpenseRows(){
+   el('expenseItemsContainer').querySelectorAll('.expense-item-row').forEach(function(rowEl, i){
+     rowEl.querySelector('.ei-title').textContent = 'Expense ' + (i + 1);
+   });
+ }
+ /** Adds one expense row. New rows default to the previous row's type, since a day often has several of the same kind. */
+ function addExpenseItemRow(){
+   var container = el('expenseItemsContainer');
+   var existing = container.querySelectorAll('.expense-item-row');
+   var type = existing.length ? existing[existing.length - 1].querySelector('.ei-type').value : (state.settings.expenseTypes[0] || '');
+
+   var wrapper = document.createElement('div');
+   wrapper.innerHTML =
+     '<div class="expense-item-row">' +
+       '<div class="ei-head"><span class="ei-title">Expense</span><button type="button" class="ei-remove">&times; Remove</button></div>' +
+       '<label>Type</label>' +
+       '<select class="ei-type">' + buildExpenseTypeOptionsHtml(type) + '</select>' +
+       '<div class="ei-material-fields hidden-field">' +
+         '<label>Material</label>' +
+         '<select class="ei-material">' + buildMaterialOptionsHtml('') + '</select>' +
+         '<div class="inline-row">' +
+           '<div><label>Unit Price</label><input type="number" class="ei-unit-price" min="0" step="0.01" placeholder="Varies"></div>' +
+           '<div><label class="ei-qty-label">Quantity</label><input type="number" class="ei-qty" min="0" step="0.01" placeholder="0"></div>' +
+         '</div>' +
+       '</div>' +
+       '<div class="ei-simple-fields">' +
+         '<label>Amount</label>' +
+         '<input type="number" class="ei-amount" min="0" step="0.01" placeholder="0.00">' +
+       '</div>' +
+       '<div class="ei-foot"><span>Line total</span><strong class="ei-total">0</strong></div>' +
+     '</div>';
+   var rowEl = wrapper.firstElementChild;
+   container.appendChild(rowEl);
+
+   rowEl.querySelector('.ei-type').addEventListener('change', function(){ syncExpenseRow(rowEl); recalcExpenseFormTotals(); });
+   rowEl.querySelector('.ei-material').addEventListener('change', function(){ syncExpenseRow(rowEl); });
+   ['.ei-unit-price', '.ei-qty', '.ei-amount'].forEach(function(sel){
+     rowEl.querySelector(sel).addEventListener('input', function(){
+       rowEl.querySelector('.ei-total').textContent = money(expenseRowTotal(rowEl));
+       recalcExpenseFormTotals();
+     });
+   });
+   rowEl.querySelector('.ei-remove').addEventListener('click', function(){
+     if(container.children.length <= 1){ showToast('Keep at least one expense row.', 'error'); return; }
+     rowEl.remove();
+     renumberExpenseRows();
+     recalcExpenseFormTotals();
+   });
+
+   renumberExpenseRows();
+   syncExpenseRow(rowEl);
+   recalcExpenseFormTotals();
+ }
+ function readExpenseItems(){
+   var items = [];
+   el('expenseItemsContainer').querySelectorAll('.expense-item-row').forEach(function(rowEl){
+     var type = rowEl.querySelector('.ei-type').value;
+     var item = { expenseType: type };
+     if(type === MATERIAL_COST){
+       item.materialType = rowEl.querySelector('.ei-material').value;
+       item.unitPrice = Number(rowEl.querySelector('.ei-unit-price').value) || 0;
+       item.quantity = Number(rowEl.querySelector('.ei-qty').value) || 0;
+     } else {
+       item.amount = Number(rowEl.querySelector('.ei-amount').value) || 0;
+     }
+     items.push(item);
+   });
+   return items;
+ }
+ /** Refreshes the type/material dropdown options on rows that already exist (e.g. after Settings changed), keeping selections. */
+ function refreshExpenseRowOptions(){
+   el('expenseItemsContainer').querySelectorAll('.expense-item-row').forEach(function(rowEl){
+     var typeSel = rowEl.querySelector('.ei-type');
+     var matSel = rowEl.querySelector('.ei-material');
+     var curType = typeSel.value, curMat = matSel.value;
+     typeSel.innerHTML = buildExpenseTypeOptionsHtml(curType);
+     matSel.innerHTML = buildMaterialOptionsHtml(curMat);
+     syncExpenseRow(rowEl);
+   });
+   recalcExpenseFormTotals();
+ }
+ /** Non-destructive: never wipes rows the user is partway through filling in. */
+ function prepareExpenseForm(){
+   if(!el('expenseDate').value) el('expenseDate').value = todayIso();
+   if(el('expenseItemsContainer').children.length === 0) addExpenseItemRow();
+   else refreshExpenseRowOptions();
+
+   var filterSel = el('expensesTypeFilter');
+   var currentFilter = filterSel.value;
+   filterSel.innerHTML = '<option value="">All Types</option>';
+   state.settings.expenseTypes.forEach(function(t){
+     var opt = document.createElement('option'); opt.value = t; opt.textContent = t; filterSel.appendChild(opt);
+   });
+   filterSel.value = currentFilter;
+ }
+ el('addExpenseItemBtn').addEventListener('click', addExpenseItemRow);
+
+ el('expenseForm').addEventListener('submit', function(e){
+   e.preventDefault();
+   var payload = { expenseDate: el('expenseDate').value, items: readExpenseItems() };
+   runServerButton(el('saveExpenseBtn'), 'createExpenses', payload, function(result){
+     showToast(result.count + ' expense' + (result.count === 1 ? '' : 's') + ' saved for ' + result.expenseDate + '.', 'success');
+     expenseSummaryDate = result.expenseDate;
+     el('expenseItemsContainer').innerHTML = '';
+     el('expenseDate').value = todayIso();
+     addExpenseItemRow();
+     loadExpenses();
+     refreshDashboard();
+   });
+ });
+
+ /** Material / other / total for one date, from whatever expenses are currently loaded. */
+ function expenseTotalsForDate(date){
+   var count = 0, total = 0, material = 0;
+   state.expenses.forEach(function(e){
+     if(e.expenseDate !== date) return;
+     count++; total += e.amount;
+     if(e.expenseType === MATERIAL_COST) material += e.amount;
+   });
+   return { count: count, total: total, material: material, other: total - material };
+ }
+ /** The "after saving" preview: that date's material total shown separately from everything else. */
+ function renderExpenseDaySummary(){
+   var box = el('expenseDaySummary');
+   if(!expenseSummaryDate){ box.classList.add('hidden-field'); return; }
+   var t = expenseTotalsForDate(expenseSummaryDate);
+   if(t.count === 0){ box.classList.add('hidden-field'); return; }
+   box.innerHTML =
+     '<div class="es-title">&#10004; Totals for ' + escapeHtml(friendlyDate(expenseSummaryDate)) + ' &middot; ' + t.count + ' expense' + (t.count === 1 ? '' : 's') + '</div>' +
+     '<div class="es-grid">' +
+       '<div class="es-box mat"><div class="l">Material</div><div class="v">' + money(t.material) + '</div></div>' +
+       '<div class="es-box"><div class="l">Other</div><div class="v">' + money(t.other) + '</div></div>' +
+       '<div class="es-box total"><div class="l">Day Total</div><div class="v">' + money(t.total) + '</div></div>' +
+     '</div>';
+   box.classList.remove('hidden-field');
+ }
+
+ function loadExpenses(){
+   runServer('getExpenses', undefined, function(data){
+     state.expenses = data;
+     prepareExpenseForm();
+     applyExpensesFilter();
+     renderExpenseDaySummary();
+   });
+ }
+ function applyExpensesFilter(){
+   var typeFilter = el('expensesTypeFilter').value;
+   var fromDate = parseIso(el('expensesDateFrom').value);
+   var toDate = parseIso(el('expensesDateTo').value);
+
+   var filtered = state.expenses.filter(function(e){
+     if(typeFilter && e.expenseType !== typeFilter) return false;
+     var d = parseIso(e.expenseDate);
+     if(fromDate && (!d || d.getTime() < fromDate.getTime())) return false;
+     if(toDate && (!d || d.getTime() > toDate.getTime())) return false;
+     return true;
+   });
+   renderExpensesList(filtered);
+ }
+ el('expensesTypeFilter').addEventListener('change', applyExpensesFilter);
+ el('expensesDateFrom').addEventListener('change', applyExpensesFilter);
+ el('expensesDateTo').addEventListener('change', applyExpensesFilter);
+
+ /** One tappable line inside a date card. Material lines show "qty x price"; the others just the amount. */
+ function expenseLineHtml(e){
+   var isMaterial = e.expenseType === MATERIAL_COST;
+   var name = isMaterial ? (e.materialType || 'Material') : e.expenseType;
+   var qty = (isMaterial && e.quantity > 0) ? (e.quantity + ' &times; ' + money(e.unitPrice)) : '';
+   return '<div class="ec-line" data-expense-id="' + escapeHtml(e.expenseId) + '">' +
+     '<span class="ec-line-name">' + escapeHtml(name) + '</span>' +
+     '<span class="ec-line-qty">' + qty + '</span>' +
+     '<span class="ec-line-amt">' + money(e.amount) + '</span></div>';
+ }
+ function expenseSectionHtml(title, cssClass, lines){
+   if(lines.length === 0) return '';
+   var subtotal = lines.reduce(function(s, e){ return s + e.amount; }, 0);
+   return '<div class="ec-section-head ' + cssClass + '"><span>' + title + '</span><span>' + money(subtotal) + '</span></div>' +
+     lines.map(expenseLineHtml).join('');
+ }
+
+ /**
+  * Expenses as one card per date, newest first — the same visual language as order cards.
+  * Each card splits into a Material Costs block and an Other Expenses block (each with its own
+  * subtotal), then a Day Total.
+  */
+ function renderExpensesList(expenses){
+   var container = el('expensesListContainer');
+   if(!expenses || expenses.length === 0){
+     container.innerHTML = '<div class="empty-state">No expenses found.</div>';
+     return;
+   }
+   var byDate = {}, dates = [];
+   expenses.forEach(function(e){
+     if(!byDate[e.expenseDate]){ byDate[e.expenseDate] = []; dates.push(e.expenseDate); }
+     byDate[e.expenseDate].push(e);
+   });
+   dates.sort(function(a, b){ return b.localeCompare(a); });
+   var today = todayIso();
+
+   var html = dates.slice(0, 30).map(function(date){
+     var list = byDate[date];
+     var materialLines = list.filter(function(e){ return e.expenseType === MATERIAL_COST; });
+     var otherLines = list.filter(function(e){ return e.expenseType !== MATERIAL_COST; });
+     var total = list.reduce(function(s, e){ return s + e.amount; }, 0);
+
+     return '<div class="expense-card">' +
+       '<div class="ec-date">' + escapeHtml(friendlyDate(date)) + (date === today ? '<span class="ec-today">Today</span>' : '') + '</div>' +
+       '<div class="ec-meta">' + list.length + ' expense' + (list.length === 1 ? '' : 's') + '</div>' +
+       expenseSectionHtml('Material Costs', 'mat', materialLines) +
+       expenseSectionHtml('Other Expenses', 'other', otherLines) +
+       '<div class="ec-footer"><span>Day Total</span><span>' + money(total) + '</span></div>' +
+     '</div>';
+   }).join('');
+
+   if(dates.length > 30){
+     html += '<div class="oi-preview-more" style="text-align:center;padding:4px 0 10px;">Showing the 30 most recent dates \u2014 use the date filters to see older entries.</div>';
+   }
+   container.innerHTML = html;
+ }
+ el('expensesListContainer').addEventListener('click', function(e){
+   var item = e.target.closest('[data-expense-id]');
+   if(item) openExpenseDetailModal(item.getAttribute('data-expense-id'));
+ });
+
+ function openExpenseDetailModal(expenseId){
+   var expense = state.expenses.find(function(e){ return e.expenseId === expenseId; });
+   if(!expense){ showToast('Expense not found.', 'error'); return; }
+
+   showModal(
+     '<h3>Expense ' + escapeHtml(expenseId) + '</h3>' +
+     '<form id="expenseEditForm">' +
+       '<label for="editExpenseDate">Date</label>' +
+       '<input type="date" id="editExpenseDate" value="' + expense.expenseDate + '">' +
+       '<label for="editExpenseType">Expense Type</label>' +
+       '<select id="editExpenseType"></select>' +
+       '<div id="editMaterialTypeWrap" class="hidden-field">' +
+         '<label for="editExpenseMaterialType">Material Type</label>' +
+         '<select id="editExpenseMaterialType"></select>' +
+       '</div>' +
+       '<div id="editMaterialCostFieldsWrap" class="hidden-field">' +
+         '<label for="editExpenseUnitPrice">Unit Price</label>' +
+         '<input type="number" id="editExpenseUnitPrice" min="0" step="0.01" value="' + (expense.unitPrice || '') + '">' +
+         '<label id="editExpenseQuantityLabel" for="editExpenseQuantity">Quantity</label>' +
+         '<input type="number" id="editExpenseQuantity" min="0" step="0.01" value="' + (expense.quantity || '') + '">' +
+         '<label>Total</label>' +
+         '<div class="readonly-field" id="editExpenseMaterialTotal">0.00</div>' +
+       '</div>' +
+       '<div id="editSimpleAmountWrap">' +
+         '<label for="editExpenseAmount">Amount</label>' +
+         '<input type="number" id="editExpenseAmount" min="0" step="0.01" value="' + (expense.expenseType === 'Material Cost' ? '' : expense.amount) + '">' +
+       '</div>' +
+       '<div class="btn-row">' +
+         '<button type="button" class="btn btn-outline" id="cancelExpenseEditBtn">Close</button>' +
+         '<button type="submit" class="btn btn-primary" id="saveExpenseEditBtn">Save Changes</button>' +
+       '</div>' +
+     '</form>' +
+     '<button type="button" class="btn btn-danger" id="deleteExpenseBtn" style="margin-top:16px;">Delete Expense</button>'
+   );
+
+   var typeSel = el('editExpenseType');
+   state.settings.expenseTypes.forEach(function(t){
+     var opt = document.createElement('option'); opt.value = t; opt.textContent = t;
+     if(t === expense.expenseType) opt.selected = true;
+     typeSel.appendChild(opt);
+   });
+   var matSel = el('editExpenseMaterialType');
+   state.settings.materialTypes.forEach(function(m){
+     var opt = document.createElement('option'); opt.value = m.name; opt.textContent = m.name + ' (' + m.unit + ')';
+     if(m.name === expense.materialType) opt.selected = true;
+     matSel.appendChild(opt);
+   });
+
+   function toggleEditFields(){
+     var isMat = typeSel.value === 'Material Cost';
+     el('editMaterialTypeWrap').classList.toggle('hidden-field', !isMat);
+     el('editMaterialCostFieldsWrap').classList.toggle('hidden-field', !isMat);
+     el('editSimpleAmountWrap').classList.toggle('hidden-field', isMat);
+     if(isMat) updateEditQuantityLabel();
+   }
+   function updateEditQuantityLabel(){
+     var material = state.settings.materialTypes.find(function(m){ return m.name === matSel.value; });
+     el('editExpenseQuantityLabel').textContent = material ? ('Quantity (' + material.unit + ')') : 'Quantity';
+   }
+   function recalcEditTotal(){
+     var price = Number(el('editExpenseUnitPrice').value) || 0;
+     var qty = Number(el('editExpenseQuantity').value) || 0;
+     el('editExpenseMaterialTotal').textContent = (price*qty).toFixed(2);
+   }
+   typeSel.addEventListener('change', toggleEditFields);
+   matSel.addEventListener('change', updateEditQuantityLabel);
+   el('editExpenseUnitPrice').addEventListener('input', recalcEditTotal);
+   el('editExpenseQuantity').addEventListener('input', recalcEditTotal);
+   toggleEditFields();
+   recalcEditTotal();
+
+   el('cancelExpenseEditBtn').addEventListener('click', hideModal);
+   el('expenseEditForm').addEventListener('submit', function(e){
+     e.preventDefault();
+     var type = typeSel.value;
+     var payload = { expenseId: expenseId, expenseDate: el('editExpenseDate').value, expenseType: type };
+     if(type === 'Material Cost'){
+       payload.materialType = matSel.value;
+       payload.unitPrice = Number(el('editExpenseUnitPrice').value) || 0;
+       payload.quantity = Number(el('editExpenseQuantity').value) || 0;
+     } else {
+       payload.amount = Number(el('editExpenseAmount').value) || 0;
+     }
+     runServerButton(el('saveExpenseEditBtn'), 'updateExpense', payload, function(){
+       showToast('Expense updated.', 'success');
+       hideModal();
+       loadExpenses();
+       refreshDashboard();
+     });
+   });
+   el('deleteExpenseBtn').addEventListener('click', function(){
+     confirmAction('Delete this expense? It will be moved to the Archive sheet (recoverable there).', function(){
+       runServer('deleteExpenseEntry', expenseId, function(){
+         showToast('Expense deleted.', 'success');
+         hideModal();
+         loadExpenses();
+         refreshDashboard();
+       });
+     });
+   });
+ }
+
+ /** ================= MORE MENU (phones) ================= */
+ function openMoreMenu(){
+   var tiles = [['customers', 'Customers'], ['reports', 'Reports'], ['settings', 'Settings']].map(function(t){
+     var src = document.querySelector('#bottomNav button[data-view="' + t[0] + '"] .icon');
+     return '<button type="button" class="more-tile" data-go="' + t[0] + '">' + (src ? src.innerHTML : '') + t[1] + '</button>';
+   }).join('');
+   showModal('<h3>More</h3><div class="more-grid">' + tiles + '</div>');
+ }
+ el('navMoreBtn').addEventListener('click', openMoreMenu);
+ el('modalContent').addEventListener('click', function(e){
+   var tile = e.target.closest('[data-go]');
+   if(tile){ var target = tile.getAttribute('data-go'); hideModal(); showView(target); }
+ });
+
+ /** ================= CUSTOMERS ================= */
+ // Customers are still created by saving an order (name only). This screen is where optional details
+ // (phone, email, address, notes) get added to them later.
+ var DEFAULT_COUNTRY_CODE = '92';   // only used to build WhatsApp links for numbers typed in local form (0300...)
+ var customerFilter = 'all';
+ var renderedCustomers = [];
+ state.customerDetails = [];
+
+ // What kind of business a customer is, and what they usually order from us (both optional, kept as plain text in the sheet).
+ var BUSINESS_TYPES = ['Groom & bridal wear', 'Boutique / designer', 'Fashion & garment shop', 'Fabric & silk', 'Tailor',
+   'Uniform supplier', 'Kids wear', 'Gift & packaging', 'Institution / event', 'Other'];
+ var PRODUCT_TAGS = ['Coat covers', 'Kurta covers', 'Non-woven bags', 'Cloth bags', 'Packaging / other'];
+ var BUSINESS_TYPE_RULES = [
+   ['Groom & bridal wear', /dulh|nosha|nausha|suhagan|bridal|sherwani|dulhe|raja/],
+   ['Kids wear', /\bkid|child|little nawab|clever/],
+   ['Uniform supplier', /\barmy\b|military|police|officer|garison|garrison/],
+   ['Fabric & silk', /\bfabrics?\b|silk|\bcloth\b|resham/],
+   ['Tailor', /tailor|darzi|stitch|stiched|kurta/],
+   ['Gift & packaging', /gift|\bpack\b/],
+   ['Boutique / designer', /boutique|designer|studio|exclusive|creation|\bart\b/],
+   ['Fashion & garment shop', /fashion|garment|collection|wear|style|libas|libaas|poshaq|dress|corner|variety|selected|choice|centre|point|stylish|look|grace|tehzeeb|jadeed|royal|capital|world|unique|smart|plus|first class|high grade|mall|zamzama|fabrica/]
+ ];
+ /** A best guess at the business type from the name alone ('' when the name gives nothing away). */
+ function suggestBusinessType(name){
+   var l = String(name || '').toLowerCase();
+   for(var i = 0; i < BUSINESS_TYPE_RULES.length; i++){ if(BUSINESS_TYPE_RULES[i][1].test(l)) return BUSINESS_TYPE_RULES[i][0]; }
+   return '';
+ }
+ function splitTags(value){
+   if(Array.isArray(value)) return value;
+   return String(value || '').split(',').map(function(t){ return t.trim(); }).filter(Boolean);
+ }
+
+ /** Digits for a wa.me link: "+92 300..." and "0092 300..." are already international; a leading 0 gets the default country code. */
+ function whatsappNumber(phone){
+   var raw = String(phone || '').trim();
+   var digits = raw.replace(/\D/g, '');
+   if(!digits) return '';
+   if(raw.charAt(0) === '+') return digits;
+   if(digits.indexOf('00') === 0) return digits.slice(2);
+   if(digits.charAt(0) === '0') return DEFAULT_COUNTRY_CODE + digits.slice(1);
+   return digits;
+ }
+ function telHref(phone){ return 'tel:' + String(phone || '').replace(/[^\d+]/g, ''); }
+ function prettyDate(iso){
+   var d = parseIso(iso);
+   return d ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+ }
+ function customerKey(name){ return String(name || '').trim().toLowerCase(); }
+
+ /** One record per unique customer: saved details, plus how many orders they have and when they last ordered. */
+ function buildCustomerRecords(){
+   var byKey = {};
+   state.customerDetails.forEach(function(c){
+     var k = customerKey(c.name); if(!k) return;
+     byKey[k] = { name: c.name, phone: c.phone || '', email: c.email || '', address: c.address || '', notes: c.notes || '', businessType: c.businessType || '', usuallyOrders: splitTags(c.usuallyOrders), orderCount: 0, lastOrder: '' };
+   });
+   state.orders.forEach(function(o){
+     var k = customerKey(o.customerName); if(!k) return;
+     var rec = byKey[k] || (byKey[k] = { name: String(o.customerName).trim(), phone: '', email: '', address: '', notes: '', businessType: '', usuallyOrders: [], orderCount: 0, lastOrder: '' });
+     rec.orderCount++;
+     if(o.orderDate && o.orderDate > rec.lastOrder) rec.lastOrder = o.orderDate;
+   });
+   return Object.keys(byKey).map(function(k){ return byKey[k]; }).sort(function(a, b){ return a.name.localeCompare(b.name); });
+ }
+ function upsertCustomerDetail(saved){
+   var k = customerKey(saved.name), found = false;
+   state.customerDetails = state.customerDetails.map(function(c){ if(customerKey(c.name) === k){ found = true; return saved; } return c; });
+   if(!found) state.customerDetails.push(saved);
+   if(!state.customers.some(function(n){ return customerKey(n) === k; })) state.customers.push(saved.name);
+ }
+ function removeCustomerFromState(name){
+   var k = customerKey(name);
+   state.customerDetails = state.customerDetails.filter(function(c){ return customerKey(c.name) !== k; });
+   state.customers = state.customers.filter(function(n){ return customerKey(n) !== k; });
+ }
+
+ function loadCustomersView(){
+   runServer('getOrders', undefined, function(orders){
+     state.orders = orders;
+     runServer('getCustomerDetails', undefined, function(details){
+       state.customerDetails = details;
+       state.customers = details.map(function(d){ return d.name; });
+       renderCustomersList();
+     });
+   });
+ }
+
+ function renderCustomersList(){
+   var all = buildCustomerRecords();
+   var withPhone = all.filter(function(r){ return r.phone; }).length;
+   var q = el('customersSearchInput').value.trim().toLowerCase();
+   var qDigits = q.replace(/\D/g, '');
+   var typeFilter = el('customersTypeFilter').value;
+   var productFilter = el('customersProductFilter').value;
+   var list = all.filter(function(r){
+     if(customerFilter === 'phone' && !r.phone) return false;
+     if(customerFilter === 'nophone' && r.phone) return false;
+     if(typeFilter === '__none' && r.businessType) return false;
+     if(typeFilter && typeFilter !== '__none' && r.businessType !== typeFilter) return false;
+     if(productFilter && r.usuallyOrders.indexOf(productFilter) === -1) return false;
+     if(!q) return true;
+     if(r.name.toLowerCase().indexOf(q) !== -1) return true;
+     return qDigits.length >= 3 && r.phone.replace(/\D/g, '').indexOf(qDigits) !== -1;
+   });
+   el('customersSummary').textContent = all.length + ' customer' + (all.length === 1 ? '' : 's') + ' \u00B7 ' + withPhone + ' with a phone number \u00B7 ' +
+     all.filter(function(r){ return r.businessType; }).length + ' with a business type' +
+     (list.length !== all.length ? ' \u00B7 showing ' + list.length : '');
+
+   var container = el('customersListContainer');
+   if(list.length === 0){
+     container.innerHTML = '<div class="empty-state">' + (all.length === 0
+       ? 'No customers yet \u2014 they appear here when you save an order, or tap Add Customer.' : 'No customers match.') + '</div>';
+     renderedCustomers = [];
+     return;
+   }
+   renderedCustomers = list.slice(0, 200);
+   container.innerHTML = renderedCustomers.map(function(r, i){
+     var sub = r.orderCount ? (r.orderCount + ' order' + (r.orderCount === 1 ? '' : 's') + ' \u00B7 last ' + prettyDate(r.lastOrder)) : 'No orders yet';
+     return '<div class="cust-card" data-idx="' + i + '"><div class="cust-main"><span class="cust-name">' + escapeHtml(r.name) + '</span>' +
+       (r.phone ? '<span class="cust-phone">' + escapeHtml(r.phone) + '</span>' : '<span class="cust-phone none">No phone yet</span>') +
+       '</div><div class="cust-sub">' + (r.businessType ? '<span class="cust-tag">' + escapeHtml(r.businessType) + '</span>' : '') + sub + '</div></div>';
+   }).join('') + (list.length > 200 ? '<div class="oi-preview-more" style="text-align:center;padding:4px 0 10px;">Showing the first 200 \u2014 search to narrow down.</div>' : '');
+ }
+ el('customersListContainer').addEventListener('click', function(e){
+   var card = e.target.closest('[data-idx]');
+   if(card) openCustomerModal(renderedCustomers[Number(card.getAttribute('data-idx'))]);
+ });
+ el('customersSearchInput').addEventListener('input', renderCustomersList);
+ el('customersTypeFilter').innerHTML = '<option value="">All business types</option>' +
+   BUSINESS_TYPES.map(function(t){ return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>'; }).join('') +
+   '<option value="__none">Not set yet</option>';
+ el('customersProductFilter').innerHTML = '<option value="">All products</option>' +
+   PRODUCT_TAGS.map(function(t){ return '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>'; }).join('');
+ el('customersTypeFilter').addEventListener('change', renderCustomersList);
+ el('customersProductFilter').addEventListener('change', renderCustomersList);
+ el('customersFilterSeg').addEventListener('click', function(e){
+   var b = e.target.closest('button[data-filter]'); if(!b) return;
+   customerFilter = b.getAttribute('data-filter');
+   el('customersFilterSeg').querySelectorAll('button').forEach(function(x){ x.classList.toggle('active', x === b); });
+   renderCustomersList();
+ });
+
+ /** Business type (a dropdown) and "Usually orders" (tick boxes). A saved value that isn't in the lists is kept, never dropped. */
+ function businessFieldsHtml(rec){
+   var type = rec.businessType || '';
+   var typeOptions = '<option value="">Not set</option>' + BUSINESS_TYPES.map(function(t){
+     return '<option value="' + escapeHtml(t) + '"' + (t === type ? ' selected' : '') + '>' + escapeHtml(t) + '</option>';
+   }).join('');
+   if(type && BUSINESS_TYPES.indexOf(type) === -1) typeOptions += '<option value="' + escapeHtml(type) + '" selected>' + escapeHtml(type) + '</option>';
+
+   var have = splitTags(rec.usuallyOrders);
+   var tags = PRODUCT_TAGS.concat(have.filter(function(t){ return PRODUCT_TAGS.indexOf(t) === -1; }));
+   var boxes = tags.map(function(t){
+     return '<label class="chk"><input type="checkbox" class="custProd" value="' + escapeHtml(t) + '"' + (have.indexOf(t) !== -1 ? ' checked' : '') + '><span>' + escapeHtml(t) + '</span></label>';
+   }).join('');
+   return '<label for="custType">Business type</label><select id="custType">' + typeOptions + '</select><div id="custSuggestWrap"></div>' +
+     '<div class="grp-label">Usually orders</div><div class="chk-grid">' + boxes + '</div>';
+ }
+ function customerFormHtml(rec){
+   return '<label for="custPhone">Phone</label><input type="text" inputmode="tel" id="custPhone" placeholder="e.g. 0300 1234567" value="' + escapeHtml(rec.phone || '') + '">' +
+     '<label for="custEmail">Email</label><input type="text" inputmode="email" id="custEmail" placeholder="optional" value="' + escapeHtml(rec.email || '') + '">' +
+     '<label for="custAddress">Address</label><input type="text" id="custAddress" placeholder="optional" value="' + escapeHtml(rec.address || '') + '">' +
+     businessFieldsHtml(rec) +
+     '<label for="custNotes">Notes</label><textarea id="custNotes" rows="3" placeholder="e.g. Prefers WhatsApp">' + escapeHtml(rec.notes || '') + '</textarea>';
+ }
+ function readCustomerForm(){
+   var ticked = [].slice.call(document.querySelectorAll('#modalContent .custProd')).filter(function(b){ return b.checked; })
+     .map(function(b){ return b.value; });
+   return {
+     phone: el('custPhone').value, email: el('custEmail').value, address: el('custAddress').value, notes: el('custNotes').value,
+     businessType: el('custType').value, usuallyOrders: ticked.join(', ')
+   };
+ }
+
+ /** Popup for an existing customer: add or change details, call/WhatsApp them, or delete (only if they have no orders). */
+ function openCustomerModal(rec){
+   var hasOrders = rec.orderCount > 0;
+   var meta = hasOrders ? (rec.orderCount + ' order' + (rec.orderCount === 1 ? '' : 's') + ' \u00B7 last order ' + prettyDate(rec.lastOrder)) : 'No orders yet';
+   var contact = rec.phone
+     ? '<div class="btn-row" style="margin-top:0;margin-bottom:4px;">' +
+         '<a class="btn btn-accent" id="callCustBtn" href="' + escapeHtml(telHref(rec.phone)) + '" target="_top">Call</a>' +
+         '<a class="btn btn-accent" id="whatsappCustBtn" href="https://wa.me/' + whatsappNumber(rec.phone) + '" target="_blank" rel="noopener">WhatsApp</a>' +
+       '</div>' : '';
+   showModal(
+     '<h3>' + escapeHtml(rec.name) + '</h3>' +
+     '<div class="cust-meta">' + meta + '</div>' + contact + customerFormHtml(rec) +
+     '<div class="btn-row">' +
+       '<button type="button" class="btn btn-primary" id="saveCustBtn">Save</button>' +
+       '<button type="button" class="btn btn-outline" id="closeCustBtn">Close</button>' +
+     '</div>' +
+     (hasOrders
+       ? '<div class="form-hint" style="margin-top:12px;">Customers with orders can\u2019t be deleted, because those orders belong to them. You can clear their details instead.</div>'
+       : '<div class="btn-row"><button type="button" class="btn btn-danger-outline" id="deleteCustBtn">Delete Customer</button></div>')
+   );
+   el('closeCustBtn').addEventListener('click', hideModal);
+   var guess = suggestBusinessType(rec.name);
+   if(!rec.businessType && guess){
+     el('custSuggestWrap').innerHTML = '<button type="button" class="suggest" id="useSuggestBtn">Looks like: ' + escapeHtml(guess) + ' \u2014 use this</button>';
+     el('useSuggestBtn').addEventListener('click', function(){ el('custType').value = guess; el('custSuggestWrap').innerHTML = ''; });
+   }
+   el('saveCustBtn').addEventListener('click', function(){
+     var payload = readCustomerForm(); payload.name = rec.name;
+     runServerButton(el('saveCustBtn'), 'saveCustomerDetails', payload, function(saved){
+       upsertCustomerDetail(saved);
+       hideModal();
+       showToast('Saved details for ' + saved.name + '.', 'success');
+       renderCustomersList();
+     });
+   });
+   if(!hasOrders){
+     el('deleteCustBtn').addEventListener('click', function(){
+       confirmAction('Delete ' + rec.name + '? A copy is kept in the Archive sheet.', function(){
+         runServer('deleteCustomer', rec.name, function(){
+           removeCustomerFromState(rec.name);
+           showToast('Deleted ' + rec.name + '.', 'success');
+           renderCustomersList();
+         });
+       });
+     });
+   }
+ }
+
+ function openAddCustomerModal(){
+   showModal(
+     '<h3>Add Customer</h3>' +
+     '<label for="custName">Name</label><input type="text" id="custName" placeholder="Customer name">' +
+     customerFormHtml({}) +
+     '<div class="btn-row">' +
+       '<button type="button" class="btn btn-primary" id="saveNewCustBtn">Add Customer</button>' +
+       '<button type="button" class="btn btn-outline" id="closeNewCustBtn">Cancel</button>' +
+     '</div>'
+   );
+   el('closeNewCustBtn').addEventListener('click', hideModal);
+   el('saveNewCustBtn').addEventListener('click', function(){
+     var name = el('custName').value.trim();
+     if(!name){ showToast('Enter the customer\u2019s name.', 'error'); return; }
+     if(buildCustomerRecords().some(function(r){ return customerKey(r.name) === customerKey(name); })){
+       showToast(name + ' is already in your list \u2014 open them from the list to add details.', 'error');
+       return;
+     }
+     var payload = readCustomerForm(); payload.name = name;
+     runServerButton(el('saveNewCustBtn'), 'addCustomer', payload, function(saved){
+       upsertCustomerDetail(saved);
+       hideModal();
+       showToast('Added ' + saved.name + '.', 'success');
+       renderCustomersList();
+     });
+   });
+ }
+ el('addCustomerBtn').addEventListener('click', openAddCustomerModal);
+
+ /** ================= REPORTS ================= */
+ function loadReportsView(){
+   if(!el('reportDateFrom').value){
+     var now = new Date();
+     el('reportDateFrom').value = isoFromDate(new Date(now.getFullYear(), now.getMonth(), 1));
+     el('reportDateTo').value = todayIso();
+   }
+   renderReportPreview();
+ }
+ el('reportDateFrom').addEventListener('change', renderReportPreview);
+ el('reportDateTo').addEventListener('change', renderReportPreview);
+
+ /** Mirrors computeProductionReportData_ server-side — instant preview, no round-trip. */
+ function computeReportPreview(){
+   var fromDate = parseIso(el('reportDateFrom').value);
+   var toDate = parseIso(el('reportDateTo').value);
+   var orders = state.orders.filter(function(o){
+     var d = parseIso(o.orderDate);
+     return d && (!fromDate || d.getTime() >= fromDate.getTime()) && (!toDate || d.getTime() <= toDate.getTime());
+   });
+   var orderIds = {};
+   orders.forEach(function(o){ orderIds[o.orderId] = true; });
+   var items = state.orderItems.filter(function(it){ return orderIds[it.orderId]; });
+   var itemsByOrder = {};
+   items.forEach(function(it){ (itemsByOrder[it.orderId] = itemsByOrder[it.orderId] || []).push(it); });
+
+   var customers = {};
+   orders.forEach(function(o){
+     if(!customers[o.customerName]) customers[o.customerName] = { pieces: 0, amount: 0 };
+     (itemsByOrder[o.orderId] || []).forEach(function(it){
+       customers[o.customerName].pieces += it.pieceCount;
+       customers[o.customerName].amount += it.lineTotal;
+     });
+   });
+   var totalPieces = 0, totalAmount = 0;
+   Object.keys(customers).forEach(function(k){ totalPieces += customers[k].pieces; totalAmount += customers[k].amount; });
+
+   return { totalCustomers: Object.keys(customers).length, totalOrders: orders.length, totalPieces: totalPieces, totalAmount: totalAmount };
+ }
+ function renderReportPreview(){
+   var p = computeReportPreview();
+   el('rp-customers').textContent = p.totalCustomers.toLocaleString();
+   el('rp-orders').textContent = p.totalOrders.toLocaleString();
+   el('rp-pieces').textContent = p.totalPieces.toLocaleString();
+   el('rp-amount').textContent = money(p.totalAmount);
+   var hasData = p.totalOrders > 0;
+   el('reportPreviewGrid').classList.toggle('hidden-field', !hasData);
+   el('reportEmptyState').classList.toggle('hidden-field', hasData);
+ }
+ var selectedReportType = 'detailed';
+ document.querySelectorAll('.report-type-btn').forEach(function(btn){
+   btn.addEventListener('click', function(){
+     document.querySelectorAll('.report-type-btn').forEach(function(b){ b.classList.remove('active'); });
+     btn.classList.add('active');
+     selectedReportType = btn.getAttribute('data-report-type');
+   });
+ });
+ function currentReportFilters(){
+   return { dateFrom: el('reportDateFrom').value, dateTo: el('reportDateTo').value, reportType: selectedReportType };
+ }
+ function downloadDataUri(filename, dataUri){
+   var a = document.createElement('a');
+   a.href = dataUri; a.download = filename;
+   document.body.appendChild(a);
+   a.click();
+   document.body.removeChild(a);
+ }
+
+ el('downloadReportBtn').addEventListener('click', function(){
+   if(computeReportPreview().totalOrders === 0){ showToast('No orders in this period.', 'error'); return; }
+   runServerButton(el('downloadReportBtn'), 'generateProductionReportPdf', currentReportFilters(), function(result){
+     downloadDataUri(result.filename, result.content);
+     showToast('Download started.', 'success');
+   });
+ });
+ el('saveReportBtn').addEventListener('click', function(){
+   if(computeReportPreview().totalOrders === 0){ showToast('No orders in this period.', 'error'); return; }
+   runServerButton(el('saveReportBtn'), 'saveProductionReportToDrive', currentReportFilters(), function(result){
+     showToast('Saved to Drive: ' + result.filename, 'success');
+   });
+ });
+ el('emailReportBtn').addEventListener('click', function(){
+   var email = el('reportEmailInput').value.trim();
+   if(!email){ showToast('Enter an email address.', 'error'); return; }
+   if(computeReportPreview().totalOrders === 0){ showToast('No orders in this period.', 'error'); return; }
+   var payload = currentReportFilters();
+   payload.email = email;
+   runServerButton(el('emailReportBtn'), 'emailProductionReport', payload, function(result){
+     showToast('Emailed to ' + result.emailedTo + '.', 'success');
+   });
+ });
+
+ /** ================= SETTINGS ================= */
+ /** ================= MONTHLY EMAIL REPORT ================= */
+ function lastMonthValue(){
+   var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+ }
+ function renderMonthlyReportStatus(st){
+   state.monthlyReport = st;
+   var n = st.recipientCount || 0;
+   var lines = ['<span class="mr-pill ' + (st.enabled ? 'on' : 'off') + '">' + (st.enabled ? 'ON' : 'OFF') + '</span> ' +
+     (st.enabled ? 'Sends automatically each month.' : 'Not scheduled \u2014 nothing is sent.')];
+   if(st.enabled && st.nextSend) lines.push('Next send: <strong>' + escapeHtml(st.nextSend) + '</strong>');
+   lines.push('Goes to: ' + n + (n === 1 ? ' person' : ' people') + ' on the invited-users list');
+   if(n === 0) lines.push('<span class="mr-warn">No one is invited yet \u2014 add people above or nothing will be sent.</span>');
+   if(st.lastSent) lines.push('Last run: ' + escapeHtml(st.lastSent) + ' \u2014 ' + escapeHtml(st.lastResult || ''));
+   el('monthlyReportStatus').innerHTML = lines.join('<br>');
+   var btn = el('monthlyReportToggleBtn');
+   btn.textContent = st.enabled ? 'Turn Off' : 'Turn On';
+   btn.className = 'btn ' + (st.enabled ? 'btn-outline' : 'btn-primary');
+ }
+ function loadMonthlyReportStatus(){
+   runServer('getMonthlyReportStatus', undefined, renderMonthlyReportStatus);
+ }
+ el('monthlyReportToggleBtn').addEventListener('click', function(){
+   var turnOn = !(state.monthlyReport && state.monthlyReport.enabled);
+   runServerButton(el('monthlyReportToggleBtn'), 'setMonthlyReportEnabled', { enabled: turnOn }, function(st){
+     renderMonthlyReportStatus(st);
+     showToast(turnOn ? 'Monthly email turned on.' : 'Monthly email turned off.', 'success');
+   });
+ });
+ el('monthlyTestBtn').addEventListener('click', function(){
+   var email = el('monthlyTestEmail').value.trim();
+   if(!email){ showToast('Enter an email address.', 'error'); return; }
+   runServerButton(el('monthlyTestBtn'), 'sendMonthlyReportTest', { email: email, month: el('monthlyTestMonth').value }, function(r){
+     showToast('Test for ' + r.monthLabel + ' sent to ' + r.emailedTo + '.', 'success');
+   });
+ });
+
+ function renderSettingsView(){
+   el('settingsBusinessName').value = state.settings.businessName;
+   el('settingsCurrency').value = state.settings.currency;
+   renderChipList('categoriesChipList', state.settings.categories, 'category', 'categories');
+   renderChipList('expenseTypesChipList', state.settings.expenseTypes, 'expenseType', 'expenseTypes');
+   renderChipList('paymentMethodsChipList', state.settings.paymentMethods, 'paymentMethod', 'paymentMethods');
+   renderMaterialChipList();
+   loadUsers();
+   if(!el('monthlyTestMonth').value) el('monthlyTestMonth').value = lastMonthValue();
+   loadMonthlyReportStatus();
+ }
+ function renderMaterialChipList(){
+   var items = state.settings.materialTypes;
+   var container = el('materialTypesChipList');
+   if(!items || items.length === 0){
+     container.innerHTML = '<div class="empty-state" style="padding:10px 0;">No items yet.</div>';
+     return;
+   }
+   container.innerHTML = items.map(function(m){
+     return '<span class="chip">' + escapeHtml(m.name) + ' <span style="opacity:0.65;">(' + escapeHtml(m.unit) + ')</span>' +
+       '<button type="button" class="chip-remove" data-edit-material="' + escapeHtml(m.name) + '" title="Edit" style="color:var(--blue);">&#9998;</button>' +
+       '<button type="button" class="chip-remove" data-remove-material="' + escapeHtml(m.name) + '" title="Remove">&times;</button></span>';
+   }).join('');
+   container.querySelectorAll('[data-remove-material]').forEach(function(btn){
+     btn.addEventListener('click', function(){
+       var name = btn.getAttribute('data-remove-material');
+       confirmAction('Remove "' + name + '" from Material Types?', function(){
+         runServer('removeMaterialType', { name: name }, function(list){
+           state.settings.materialTypes = list;
+           renderMaterialChipList();
+           showToast('Removed.', 'success');
+         });
+       });
+     });
+   });
+   container.querySelectorAll('[data-edit-material]').forEach(function(btn){
+     btn.addEventListener('click', function(){
+       var name = btn.getAttribute('data-edit-material');
+       var material = items.find(function(m){ return m.name === name; });
+       openEditMaterialModal(material);
+     });
+   });
+ }
+ function openEditMaterialModal(material){
+   showModal(
+     '<h3>Edit Material</h3>' +
+     '<label for="editMaterialNameInput">Material Name</label>' +
+     '<input type="text" id="editMaterialNameInput" value="' + escapeHtml(material.name) + '">' +
+     '<label for="editMaterialUnitInput">Unit</label>' +
+     '<input type="text" id="editMaterialUnitInput" value="' + escapeHtml(material.unit) + '">' +
+     '<div class="btn-row">' +
+       '<button type="button" class="btn btn-outline" id="cancelEditMaterialBtn">Cancel</button>' +
+       '<button type="button" class="btn btn-primary" id="saveEditMaterialBtn">Save</button>' +
+     '</div>'
+   );
+   el('cancelEditMaterialBtn').addEventListener('click', hideModal);
+   el('saveEditMaterialBtn').addEventListener('click', function(){
+     var newName = el('editMaterialNameInput').value.trim();
+     var newUnit = el('editMaterialUnitInput').value.trim();
+     if(!newName){ showToast('Enter a material name.', 'error'); return; }
+     if(!newUnit){ showToast('Enter a unit.', 'error'); return; }
+     runServerButton(el('saveEditMaterialBtn'), 'editMaterialType', { oldName: material.name, newName: newName, unit: newUnit }, function(list){
+       state.settings.materialTypes = list;
+       renderMaterialChipList();
+       hideModal();
+       showToast('Material updated.', 'success');
+     });
+   });
+ }
+ function renderChipList(containerId, items, listType, settingsKey){
+   var container = el(containerId);
+   if(!items || items.length === 0){
+     container.innerHTML = '<div class="empty-state" style="padding:10px 0;">No items yet.</div>';
+     return;
+   }
+   container.innerHTML = items.map(function(i){
+     return '<span class="chip">' + escapeHtml(i) + '<button type="button" class="chip-remove" data-remove="' + escapeHtml(i) + '" title="Remove">&times;</button></span>';
+   }).join('');
+   container.querySelectorAll('[data-remove]').forEach(function(btn){
+     btn.addEventListener('click', function(){
+       var value = btn.getAttribute('data-remove');
+       confirmAction('Remove "' + value + '" from this list? Existing records keep their text either way — this only affects future dropdowns.', function(){
+         runServer('removeDropdownOption', { listType: listType, value: value }, function(list){
+           state.settings[settingsKey] = list;
+           renderChipList(containerId, list, listType, settingsKey);
+           showToast('Removed.', 'success');
+         });
+       });
+     });
+   });
+ }
+
+ el('saveBusinessSettingsBtn').addEventListener('click', function(){
+   var payload = { businessName: el('settingsBusinessName').value.trim(), currency: el('settingsCurrency').value.trim() };
+   if(!payload.businessName || !payload.currency){ showToast('Business name and currency are required.', 'error'); return; }
+   runServerButton(el('saveBusinessSettingsBtn'), 'updateBusinessSettings', payload, function(data){
+     state.settings.businessName = data.businessName;
+     state.settings.currency = data.currency;
+     el('businessNameHeader').textContent = data.businessName;
+     showToast('Business info saved.', 'success');
+   });
+ });
+
+ /** ---------------- Invited Users ---------------- */
+ function loadUsers(){
+   runServer('getUsers', undefined, function(users){ renderUsersList(users); });
+ }
+ function renderUsersList(users){
+   // keep the monthly-email card's "goes to N people" in step with the list
+   if(state.monthlyReport){ state.monthlyReport.recipientCount = users ? users.length : 0; renderMonthlyReportStatus(state.monthlyReport); }
+   var container = el('usersList');
+   if(!users || users.length === 0){
+     container.innerHTML = '<div class="empty-state" style="padding:10px 0;">No one invited yet.</div>';
+     return;
+   }
+   container.innerHTML = users.map(function(u){
+     return '<div class="list-item"><div class="row1"><span>' + escapeHtml(u.name) + '</span>' +
+       '<button type="button" class="chip-remove" data-remove-user="' + escapeHtml(u.email) + '" title="Remove">&times;</button></div>' +
+       '<div class="row2">' + escapeHtml(u.email) + ' &middot; added ' + escapeHtml(u.addedAt) + '</div></div>';
+   }).join('');
+   container.querySelectorAll('[data-remove-user]').forEach(function(btn){
+     btn.addEventListener('click', function(){
+       var email = btn.getAttribute('data-remove-user');
+       confirmAction('Remove ' + email + '? Their personal link will stop working.', function(){
+         runServer('removeUser', { email: email }, function(users){
+           renderUsersList(users);
+           showToast('Removed.', 'success');
+         });
+       });
+     });
+   });
+ }
+ el('addUserBtn').addEventListener('click', function(){
+   var name = el('newUserNameInput').value.trim();
+   var email = el('newUserEmailInput').value.trim();
+   if(!name){ showToast('Enter their name.', 'error'); return; }
+   if(!email){ showToast('Enter their email.', 'error'); return; }
+   runServerButton(el('addUserBtn'), 'addUser', { name: name, email: email }, function(users){
+     renderUsersList(users);
+     el('newUserNameInput').value = '';
+     el('newUserEmailInput').value = '';
+     showToast('Invite sent to ' + email + '.', 'success');
+   });
+ });
+
+ function wireAddOption(inputId, btnId, listType, chipListId, settingsKey){
+   el(btnId).addEventListener('click', function(){
+     var value = el(inputId).value.trim();
+     if(!value){ showToast('Enter a value first.', 'error'); return; }
+     runServerButton(el(btnId), 'addDropdownOption', { listType: listType, value: value }, function(list){
+       state.settings[settingsKey] = list;
+       renderChipList(chipListId, list, listType, settingsKey);
+       el(inputId).value = '';
+       showToast('Added.', 'success');
+     });
+   });
+ }
+ wireAddOption('newCategoryInput','addCategoryBtn','category','categoriesChipList','categories');
+ wireAddOption('newExpenseTypeInput','addExpenseTypeBtn','expenseType','expenseTypesChipList','expenseTypes');
+ wireAddOption('newPaymentMethodInput','addPaymentMethodBtn','paymentMethod','paymentMethodsChipList','paymentMethods');
+
+ el('addMaterialTypeBtn').addEventListener('click', function(){
+   var name = el('newMaterialNameInput').value.trim();
+   var unit = el('newMaterialUnitInput').value.trim();
+   if(!name){ showToast('Enter a material name.', 'error'); return; }
+   if(!unit){ showToast('Enter a unit (e.g. box, roll, kg).', 'error'); return; }
+   runServerButton(el('addMaterialTypeBtn'), 'addMaterialType', { name: name, unit: unit }, function(list){
+     state.settings.materialTypes = list;
+     renderMaterialChipList();
+     el('newMaterialNameInput').value = '';
+     el('newMaterialUnitInput').value = '';
+     showToast('Added.', 'success');
+   });
+ });
+
+ function openAddOptionModal(listType, title, onAdded){
+   showModal(
+     '<h3>' + escapeHtml(title) + '</h3>' +
+     '<label for="quickAddInput">Name</label>' +
+     '<input type="text" id="quickAddInput" placeholder="Enter name">' +
+     '<div class="btn-row">' +
+       '<button type="button" class="btn btn-outline" id="quickAddCancel">Cancel</button>' +
+       '<button type="button" class="btn btn-primary" id="quickAddConfirm">Add</button>' +
+     '</div>'
+   );
+   el('quickAddCancel').addEventListener('click', hideModal);
+   el('quickAddConfirm').addEventListener('click', function(){
+     var value = el('quickAddInput').value.trim();
+     if(!value){ showToast('Enter a value first.', 'error'); return; }
+     runServerButton(el('quickAddConfirm'), 'addDropdownOption', { listType: listType, value: value }, function(list){
+       if(listType === 'category') state.settings.categories = list;
+       if(listType === 'expenseType') state.settings.expenseTypes = list;
+       if(listType === 'materialType') state.settings.materialTypes = list;
+       hideModal();
+       showToast('Added.', 'success');
+       onAdded(value);
+     });
+   });
+ }
+
+ /** ---- CSV export ---- */
+ function downloadCsv(filename, content){
+   var blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+   var url = URL.createObjectURL(blob);
+   var a = document.createElement('a');
+   a.href = url; a.download = filename;
+   document.body.appendChild(a);
+   a.click();
+   document.body.removeChild(a);
+   setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+ }
+ function wireExportButton(btnId, fnName){
+   el(btnId).addEventListener('click', function(){
+     runServerButton(el(btnId), fnName, undefined, function(result){
+       downloadCsv(result.filename, result.content);
+       showToast('Download started.', 'success');
+     });
+   });
+ }
+ wireExportButton('exportOrdersBtn', 'exportOrdersCsv');
+ wireExportButton('exportExpensesBtn', 'exportExpensesCsv');
+ wireExportButton('exportPaymentsBtn', 'exportPaymentsCsv');
+
+ /** ================= AI VOICE ASSISTANT (CONVERSATIONAL) =================
+  * A real back-and-forth chat, not a one-shot command: the assistant can ask a follow-up
+  * question when something's missing, answer plain questions about the data, or — once it
+  * has everything it needs — show a Confirm card before writing anything. The whole
+  * conversation (both sides) is resent to voiceChat() on every turn so it has context.
+  * ========================================================================================= */
+ var VOICE_LANG = 'ur-PK';
+
+ (function setupVoiceAssistant(){
+   var fab = el('voiceFab');
+   if(!fab) return;
+   var SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+   var conversation = [];   // [{role:'user'|'model', text}] — exactly what's sent to voiceChat()
+   var displayLog = [];     // [{role, kind:'text'|'confirm', content}] — what's rendered as bubbles
+   var chatOpen = false;
+   var isListening = false;
+   var recognition = null;
+   var listeningBanner = null;
+
+   fab.addEventListener('click', function(){
+     openVoiceChat();
+     startListening(); // one-tap-and-talk: opening the chat also starts listening immediately
+   });
+
+   /** ---------------- Chat modal ---------------- */
+   function openVoiceChat(){
+     conversation = [];
+     displayLog = [];
+     chatOpen = true;
+     showModal(
+       '<h3 style="margin-bottom:10px;">Voice Assistant</h3>' +
+       '<div class="voice-chat-log" id="voiceChatLog"></div>' +
+       '<div class="voice-chat-inputrow">' +
+         '<input type="text" id="voiceChatInput" placeholder="Type karein ya mic dabayen..." autocomplete="off">' +
+         (SpeechRecognitionImpl ?
+           '<button type="button" id="voiceChatMicBtn" class="voice-chat-mic" title="Mic">' +
+             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"></path><path d="M19 11a7 7 0 0 1-14 0"></path><path d="M12 18v3M9 21h6"></path></svg>' +
+           '</button>' : '') +
+         '<button type="button" class="btn btn-accent" id="voiceChatSendBtn" style="flex:none;">Send</button>' +
+       '</div>'
+     );
+     renderChatLog();
+     var input = el('voiceChatInput');
+     setTimeout(function(){ input.focus(); }, 50);
+     el('voiceChatSendBtn').addEventListener('click', function(){ sendUserMessage(input.value); });
+     input.addEventListener('keydown', function(e){
+       if(e.key === 'Enter'){ e.preventDefault(); sendUserMessage(input.value); }
+     });
+     if(SpeechRecognitionImpl){
+       el('voiceChatMicBtn').addEventListener('click', function(){
+         if(isListening){ stopListening(); } else { startListening(); }
+       });
+     }
+     // Modal can be dismissed by tapping outside it (showModal/hideModal's own overlay click handler
+     // already does this) — make sure we stop listening and reset state when that happens.
+     el('modalOverlay').addEventListener('click', function onOverlayClick(e){
+       if(e.target === el('modalOverlay')){ chatOpen = false; stopListening(); }
+     });
+   }
+
+   function renderChatLog(){
+     var log = el('voiceChatLog');
+     if(!log) return;
+     log.innerHTML = displayLog.map(function(item, idx){
+       if(item.kind === 'text'){
+         return '<div class="voice-bubble ' + item.role + '">' + escapeHtml(item.content) + '</div>';
+       }
+       // kind === 'confirm'
+       var c = item.content;
+       var customerFieldHtml = (c.action === 'createOrder' && c.status === 'pending')
+         ? '<input type="text" class="voice-confirm-customer" data-idx="' + idx + '" value="' + escapeHtml((c.payload && c.payload.customerName) || '') + '" style="margin:8px 0;width:100%;">'
+         : '';
+       var actionsHtml;
+       if(c.status === 'pending'){
+         actionsHtml =
+           '<div class="btn-row" style="margin-top:10px;">' +
+             '<button type="button" class="btn btn-outline voice-confirm-cancel" data-idx="' + idx + '">Cancel</button>' +
+             '<button type="button" class="btn btn-accent voice-confirm-ok" data-idx="' + idx + '">Confirm &amp; Save</button>' +
+           '</div>';
+       } else if(c.status === 'confirmed'){
+         actionsHtml = '<div style="margin-top:8px;font-size:12px;color:var(--green,#1B6E35);font-weight:700;">&#10003; Saved</div>';
+       } else {
+         actionsHtml = '<div style="margin-top:8px;font-size:12px;color:var(--muted);font-weight:700;">Cancelled</div>';
+       }
+       return '<div class="voice-bubble model">' +
+         '<div class="voice-summary">' + escapeHtml(c.summary) + '</div>' +
+         customerFieldHtml +
+         actionsHtml +
+         '</div>';
+     }).join('');
+     log.scrollTop = log.scrollHeight;
+
+     Array.prototype.forEach.call(log.querySelectorAll('.voice-confirm-ok'), function(btn){
+       btn.addEventListener('click', function(){ handleConfirmClick(Number(btn.getAttribute('data-idx'))); });
+     });
+     Array.prototype.forEach.call(log.querySelectorAll('.voice-confirm-cancel'), function(btn){
+       btn.addEventListener('click', function(){ handleCancelClick(Number(btn.getAttribute('data-idx'))); });
+     });
+   }
+
+   function showThinking(){
+     var log = el('voiceChatLog');
+     if(!log) return;
+     var t = document.createElement('div');
+     t.className = 'voice-chat-thinking';
+     t.id = 'voiceThinkingBubble';
+     t.textContent = 'Soch raha hoon…';
+     log.appendChild(t);
+     log.scrollTop = log.scrollHeight;
+   }
+   function hideThinking(){
+     var t = el('voiceThinkingBubble');
+     if(t && t.parentNode) t.parentNode.removeChild(t);
+   }
+
+   /** ---------------- Sending a turn ---------------- */
+   function sendUserMessage(text){
+     text = String(text || '').trim();
+     if(!text) return;
+     displayLog.push({ role: 'user', kind: 'text', content: text });
+     conversation.push({ role: 'user', text: text });
+     renderChatLog();
+     var input = el('voiceChatInput');
+     if(input) input.value = '';
+     showThinking();
+     runServer('voiceChat', { history: conversation }, function(data){
+       hideThinking();
+       handleAssistantTurn(data);
+     }, function(){
+       hideThinking();
+     });
+   }
+
+   function handleAssistantTurn(data){
+     if(!data) return;
+     conversation.push({ role: 'model', text: JSON.stringify(data) });
+     if(data.action === 'createOrder' || data.action === 'createPayment' || data.action === 'createExpenses'){
+       displayLog.push({ role: 'model', kind: 'confirm', content: { action: data.action, payload: data.payload, summary: data.summary, status: 'pending' } });
+     } else {
+       displayLog.push({ role: 'model', kind: 'text', content: data.message || '...' });
+     }
+     renderChatLog();
+   }
+
+   function handleConfirmClick(idx){
+     var item = displayLog[idx];
+     if(!item || item.content.status !== 'pending') return;
+     if(item.content.action === 'createOrder'){
+       var inp = document.querySelector('.voice-confirm-customer[data-idx="' + idx + '"]');
+       if(inp){
+         var v = inp.value.trim();
+         if(!v){ showToast('Customer name zaroori hai.', 'error'); return; }
+         item.content.payload.customerName = v;
+       }
+     }
+     runServer('executeVoiceCommand', { action: item.content.action, payload: item.content.payload }, function(resultData){
+       item.content.status = 'confirmed';
+       displayLog.push({ role: 'model', kind: 'text', content: resultData.message });
+       conversation.push({ role: 'model', text: 'SAVED: ' + resultData.message });
+       renderChatLog();
+       if(item.content.action === 'createOrder' && item.content.payload && item.content.payload.customerName){
+         if(state.customers.indexOf(item.content.payload.customerName) === -1){ state.customers.push(item.content.payload.customerName); }
+       }
+       refreshDashboard();
+     }, function(){});
+   }
+
+   function handleCancelClick(idx){
+     var item = displayLog[idx];
+     if(!item) return;
+     item.content.status = 'cancelled';
+     conversation.push({ role: 'model', text: 'USER_CANCELLED' });
+     renderChatLog();
+   }
+
+   /** ---------------- Mic (fills/sends via the same chat, continuous so multi-item
+     * sentences with a natural pause in between don't get cut off) ---------------- */
+   function stopListening(){
+     if(recognition) recognition.stop();
+   }
+   function showListeningBanner(){
+     listeningBanner = document.createElement('div');
+     listeningBanner.className = 'voice-listening-banner';
+     listeningBanner.innerHTML = '&#127908; Sun raha hoon&hellip; khatam karne ke liye yahan ya mic dobara tap karein.';
+     listeningBanner.addEventListener('click', stopListening);
+     document.body.appendChild(listeningBanner);
+   }
+   function removeListeningBanner(){
+     if(listeningBanner && listeningBanner.parentNode) listeningBanner.parentNode.removeChild(listeningBanner);
+     listeningBanner = null;
+   }
+   function setListeningUi(on){
+     isListening = on;
+     var micBtn = el('voiceChatMicBtn');
+     if(micBtn) micBtn.classList.toggle('listening', on);
+     fab.classList.toggle('listening', on);
+   }
+
+   function startListening(){
+     if(!SpeechRecognitionImpl) return;
+     var accumulated = '';
+     recognition = new SpeechRecognitionImpl();
+     recognition.lang = VOICE_LANG;
+     recognition.interimResults = true;
+     recognition.continuous = true;
+     recognition.maxAlternatives = 1;
+
+     recognition.addEventListener('start', function(){
+       setListeningUi(true);
+       showListeningBanner();
+     });
+     recognition.addEventListener('end', function(){
+       setListeningUi(false);
+       removeListeningBanner();
+       var finalText = accumulated.trim();
+       if(finalText && chatOpen){
+         var input = el('voiceChatInput');
+         if(input) input.value = finalText;
+         sendUserMessage(finalText);
+       }
+     });
+     recognition.addEventListener('result', function(e){
+       for(var i = e.resultIndex; i < e.results.length; i++){
+         if(e.results[i].isFinal){
+           accumulated += (accumulated ? ' ' : '') + e.results[i][0].transcript;
+         }
+       }
+     });
+     recognition.addEventListener('error', function(e){
+       setListeningUi(false);
+       removeListeningBanner();
+       if(e.error === 'no-speech'){
+         showToast('Kuch sunai nahi diya, dobara koshish karein.', 'error');
+       } else {
+         showToast('Mic istemal nahi ho saka — type kar lein.', 'error');
+       }
+     });
+
+     try{ recognition.start(); } catch(e){ /* already running, or genuinely unavailable — text box still works */ }
+   }
+ })();
+
+
+ // Boot data used to be embedded server-side; now it's fetched once on load, then bootstrap() runs as before.
+ runServer('getBootData', undefined, function(data){
+   BOOT = data || BOOT;
+   bootstrap();
+ }, function(){
+   showToast('Backend se connect nahi ho saka. Index.html ke top mein API_URL sahi set hai ya check karein.', 'error');
+ });
+})();
+</script>
+</body>
+</html>
