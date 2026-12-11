@@ -388,6 +388,12 @@
  }
  .voice-transcript{font-size:13px;color:var(--muted);background:var(--field);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:0 0 14px;font-style:italic;}
  .voice-summary{font-size:14px;color:var(--navy);background:var(--lite);border:1px solid var(--edge-soft);border-radius:14px;padding:12px 14px;margin:0 0 16px;font-weight:600;line-height:1.5;}
+ .voice-listening-banner{
+   position:fixed;left:16px;right:16px;bottom:calc(98px + env(safe-area-inset-bottom,0px));
+   background:linear-gradient(135deg,#E04848,#B3261E);color:#fff;padding:13px 16px;border-radius:16px;
+   font-size:13.5px;font-weight:700;text-align:center;z-index:200;box-shadow:0 8px 24px rgba(179,38,30,0.35);
+   cursor:pointer;
+ }
 
 </style>
 </head>
@@ -753,7 +759,7 @@
  // one-tap microphone access — Apps Script's own iframe sandbox blocks that API.
  // Paste your deployed web app's /exec URL below (Deploy > Manage deployments > copy
  // the "Web app" URL). Everything else talks to the backend through this one constant.
- var API_URL = 'https://script.google.com/macros/s/AKfycbwef5jpjnO1Sv6gSIaEjSioV3LpQMbx1GFV2eanVlBsfMmcSPJ9TY9UfBrm4tBxPQ4UAA/exec';
+ var API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
 
  // No longer embedded by the server (this isn't served by Apps Script's doGet anymore) —
  // fetched once from the backend on load instead. See the bootstrap call at the bottom.
@@ -2628,33 +2634,66 @@
    var SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
    var isListening = false;
    var recognition = null;
+   var accumulatedTranscript = '';
+   var listeningBanner = null;
 
    fab.addEventListener('click', function(){
-     if(isListening){ recognition.stop(); return; }
+     if(isListening){ stopListening(); return; }
      if(!SpeechRecognitionImpl){ openVoiceInputModal(); return; }
      startListening();
    });
 
+   function stopListening(){
+     if(recognition) recognition.stop();
+   }
+
+   function showListeningBanner(){
+     listeningBanner = document.createElement('div');
+     listeningBanner.className = 'voice-listening-banner';
+     listeningBanner.innerHTML = '&#127908; Sun raha hoon&hellip; jitni der bolna hai bolen (ek se zyada items bhi), khatam karne ke liye yahan tap karein.';
+     listeningBanner.addEventListener('click', stopListening);
+     document.body.appendChild(listeningBanner);
+   }
+   function removeListeningBanner(){
+     if(listeningBanner && listeningBanner.parentNode){ listeningBanner.parentNode.removeChild(listeningBanner); }
+     listeningBanner = null;
+   }
+
+   /** continuous:true keeps the mic open across natural pauses between sentences/items —
+     * without it, the browser stops listening after the very first pause, which is why
+     * "500 shirts @20, 200 mugs @50" used to get cut off after just the first item. The
+     * user now taps the mic (or the listening banner) again when they're actually done. */
    function startListening(){
+     accumulatedTranscript = '';
      recognition = new SpeechRecognitionImpl();
      recognition.lang = VOICE_LANG;
-     recognition.interimResults = false;
+     recognition.interimResults = true;
+     recognition.continuous = true;
      recognition.maxAlternatives = 1;
 
      recognition.addEventListener('start', function(){
        isListening = true;
        fab.classList.add('listening');
+       showListeningBanner();
      });
      recognition.addEventListener('end', function(){
        isListening = false;
        fab.classList.remove('listening');
+       removeListeningBanner();
+       var finalText = accumulatedTranscript.trim();
+       if(finalText) showVoiceParsingModal(finalText);
      });
      recognition.addEventListener('result', function(e){
-       showVoiceParsingModal(e.results[0][0].transcript);
+       for(var i = e.resultIndex; i < e.results.length; i++){
+         if(e.results[i].isFinal){
+           accumulatedTranscript += (accumulatedTranscript ? ' ' : '') + e.results[i][0].transcript;
+         }
+       }
      });
      recognition.addEventListener('error', function(e){
        isListening = false;
        fab.classList.remove('listening');
+       removeListeningBanner();
        if(e.error === 'no-speech'){
          showToast('Kuch sunai nahi diya, dobara koshish karein.', 'error');
          return;
@@ -2709,15 +2748,50 @@
 
    /** Shows the parsed intent as a plain-language summary; nothing is saved until the user taps Confirm. */
    function renderVoiceConfirm(parsed){
+     var isOrder = parsed.action === 'createOrder' && parsed.payload;
+     var customerFieldHtml = !isOrder ? '' :
+       '<label for="voiceCustomerInput" style="font-size:12px;color:var(--muted);font-weight:700;display:block;margin:0 0 4px;">Customer Name</label>' +
+       '<div class="autocomplete-wrap" style="margin-bottom:14px;">' +
+         '<input type="text" id="voiceCustomerInput" value="' + escapeHtml(parsed.payload.customerName || '') + '" autocomplete="off">' +
+         '<div class="autocomplete-list" id="voiceCustomerList"></div>' +
+       '</div>';
      el('modalContent').innerHTML =
        '<h3>Confirm Entry</h3>' +
+       customerFieldHtml +
        '<div class="voice-summary">' + escapeHtml(parsed.summary) + '</div>' +
        '<div class="btn-row">' +
          '<button type="button" class="btn btn-outline" id="voiceCancelBtn2">Cancel</button>' +
          '<button type="button" class="btn btn-accent" id="voiceConfirmBtn">Confirm &amp; Save</button>' +
        '</div>';
+
+     if(isOrder){
+       var custInput = el('voiceCustomerInput');
+       var custList = el('voiceCustomerList');
+       custInput.addEventListener('input', function(){
+         var q = custInput.value.trim().toLowerCase();
+         var matches = !q ? [] : state.customers.filter(function(c){ return c.toLowerCase().indexOf(q) !== -1; }).slice(0, 6);
+         if(matches.length === 0){ custList.classList.remove('show'); custList.innerHTML = ''; return; }
+         custList.innerHTML = matches.map(function(c){ return '<div data-name="' + escapeHtml(c) + '">' + escapeHtml(c) + '</div>'; }).join('');
+         custList.classList.add('show');
+       });
+       custList.addEventListener('click', function(e){
+         var row = e.target.closest ? e.target.closest('div[data-name]') : null;
+         if(!row) return;
+         custInput.value = row.getAttribute('data-name');
+         custList.classList.remove('show');
+       });
+       document.addEventListener('click', function(e){
+         if(!custInput.contains(e.target) && !custList.contains(e.target)){ custList.classList.remove('show'); }
+       });
+     }
+
      el('voiceCancelBtn2').addEventListener('click', hideModal);
      el('voiceConfirmBtn').addEventListener('click', function(){
+       if(isOrder){
+         var editedName = el('voiceCustomerInput').value.trim();
+         if(!editedName){ showToast('Customer name zaroori hai.', 'error'); return; }
+         parsed.payload.customerName = editedName;
+       }
        var btn = el('voiceConfirmBtn');
        setButtonLoading(btn, true);
        runServer('executeVoiceCommand', { action: parsed.action, payload: parsed.payload }, function(data){
